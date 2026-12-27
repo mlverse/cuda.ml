@@ -2254,7 +2254,7 @@ cuda_ml_nvforest_cpu_registration_valid <- function(dll) {
 #' 26.12 (cuML, cuVS, KvikIO, RAFT, RMM, and nvForest), Treelite 4.8.1
 #' headers, and \code{lib/libtreelite_static.a}. Set
 #' \code{CUML_CUDA_ARCHITECTURES} to an explicit CMake CUDA architecture
-#' list and \code{CUDA_ML_CXX} to GNU C++ 14 or newer. CMake 3.21.1 or
+#' list and \code{CUDA_ML_CXX} to GNU C++ 14 or newer. CMake 3.25.2 or
 #' newer must be on \code{PATH}.
 #'
 #' @examples

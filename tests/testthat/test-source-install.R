@@ -354,21 +354,17 @@ test_that("host source installation requires explicit build inputs", {
   expect_false(state$cache_exists)
 })
 
-test_that("host source installation rejects the older download toolchain", {
-  error <- callr::r(function() {
+test_that("host source installation checks CUDA C++20 support before nvcc", {
+  errors <- callr::r(function() {
     root <- tempfile("cuda-ml-toolkit-")
     bin <- file.path(root, "bin")
     dir.create(bin, recursive = TRUE)
     writeLines(c("#!/bin/sh", "echo 14.2.0"), file.path(bin, "g++"))
     writeLines(
-      c("#!/bin/sh", "echo 'cmake version 4.5.1'"),
-      file.path(bin, "cmake")
-    )
-    writeLines(
       c("#!/bin/sh", "echo 'release 13.2, V13.2.86'"),
       file.path(bin, "nvcc")
     )
-    Sys.chmod(file.path(bin, c("g++", "cmake", "nvcc")), "0755")
+    Sys.chmod(file.path(bin, c("g++", "nvcc")), "0755")
     Sys.setenv(
       CUDA_ML_CACHE_DIR = file.path(root, "cache"),
       CUDA_HOME = root,
@@ -377,16 +373,27 @@ test_that("host source installation rejects the older download toolchain", {
       PATH = paste(bin, Sys.getenv("PATH"), sep = .Platform$path.sep)
     )
     library(cuda.ml)
-    tryCatch(
-      cuda_ml_install(
-        source = TRUE,
-        dependencies = "host",
-        architectures = "75-real"
-      ),
-      error = conditionMessage
-    )
+    check <- function(version) {
+      cmake <- file.path(bin, "cmake")
+      writeLines(c("#!/bin/sh", paste("echo cmake version", version)), cmake)
+      Sys.chmod(cmake, "0755")
+      tryCatch(
+        cuda_ml_install(
+          source = TRUE,
+          dependencies = "host",
+          architectures = "75-real"
+        ),
+        error = conditionMessage
+      )
+    }
+    c(check("3.25.1"), check("3.25.2"))
   })
-  expect_match(error, "CUDA 13.4.3 toolchain (nvcc 13.4.92)", fixed = TRUE)
+  expect_match(errors[[1L]], "CMake 3.25.2 or newer", fixed = TRUE)
+  expect_match(
+    errors[[2L]],
+    "CUDA 13.4.3 toolchain (nvcc 13.4.92)",
+    fixed = TRUE
+  )
 })
 
 test_that("an installed source backend reports its own library versions", {

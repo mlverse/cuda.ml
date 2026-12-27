@@ -1,6 +1,5 @@
-# CMake 3.21 supports explicit `-real` and `-virtual` CUDA architecture
-# suffixes, which the portable backend uses to control SASS and PTX output.
-cuda_ml_min_cmake_version <- numeric_version("3.21.1")
+# CMake 3.25.2 added CUDA C++20 support for NVCC.
+cuda_ml_min_cmake_version <- numeric_version("3.25.2")
 cuda_ml_min_gnu_cxx_version <- numeric_version("14")
 
 find_cuda_ml_cxx <- function(path) {

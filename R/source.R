@@ -228,7 +228,9 @@ cuda_ml_source_compiler <- function(path) {
 cuda_ml_source_cmake <- function(path = unname(Sys.which("cmake"))) {
   stopifnot(is.character(path), length(path) == 1L, !is.na(path))
   cmake <- path
-  cmake_version <- cuda_ml_source_build_tools()$cuml_executable_version(
+  tools <- cuda_ml_source_build_tools()
+  minimum <- tools$cuda_ml_min_cmake_version
+  cmake_version <- tools$cuml_executable_version(
     cmake,
     "--version",
     "^cmake version ([0-9]+[.][0-9]+[.][0-9]+)$"
@@ -236,9 +238,14 @@ cuda_ml_source_cmake <- function(path = unname(Sys.which("cmake"))) {
   if (
     !nzchar(cmake) ||
       is.na(cmake_version) ||
-      base::package_version(cmake_version) < base::package_version("3.21.1")
+      numeric_version(cmake_version) < minimum
   ) {
-    stop("A source installation requires CMake 3.21.1 or newer.", call. = FALSE)
+    stop(
+      "A source installation requires CMake ",
+      minimum,
+      " or newer.",
+      call. = FALSE
+    )
   }
   list(
     path = normalizePath(cmake, mustWork = TRUE),

@@ -234,7 +234,7 @@ cuda_ml_install(source = TRUE, dependencies = "host")
 Use CUDA Toolkit 13.4.3 (nvcc 13.4.92) in `CUDA_HOME`. The `CUML_PREFIX`
 directory must contain RAPIDS 26.12 (cuML, cuVS, KvikIO, RAFT, RMM, and
 nvForest), the matching CCCL headers, Treelite 4.8.1 headers, and
-`lib/libtreelite_static.a`. Use GNU C++ 14 or newer and CMake 3.21.1 or newer.
+`lib/libtreelite_static.a`. Use GNU C++ 14 or newer and CMake 3.25.2 or newer.
 The CUDA and RAPIDS prefixes must remain available because the backend links
 to their shared libraries.
 
