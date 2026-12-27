@@ -98,10 +98,17 @@ test_that("backend metadata does not provision or load the backend", {
   expect_type(state$value$backend_available, "logical")
   expect_length(state$value$backend_available, 1L)
   expect_match(state$value$r_version, "^[0-9]+[.][0-9]+$")
-  expect_identical(state$value$cuda_version, "13.2.2")
-  expect_identical(state$value$rapids_version, "26.06")
-  expect_identical(state$value$nvforest_version, "26.06.0")
-  expect_identical(state$value$treelite_version, "4.7.0")
+  if (identical(Sys.getenv("CUDA_ML_TEST_BUILT_BACKENDS"), "true")) {
+    expect_identical(state$value$cuda_version, "13.4.3")
+    expect_identical(state$value$rapids_version, "26.12")
+    expect_identical(state$value$nvforest_version, "26.12.0")
+    expect_identical(state$value$treelite_version, "4.8.1")
+  } else {
+    expect_identical(state$value$cuda_version, "13.2.2")
+    expect_identical(state$value$rapids_version, "26.06")
+    expect_identical(state$value$nvforest_version, "26.06.0")
+    expect_identical(state$value$treelite_version, "4.7.0")
+  }
   expect_identical(state$value$platform, "linux-x86_64-glibc2.28")
   expect_identical(state$value$minimum_glibc, "2.28")
   expect_identical(state$value$minimum_driver, 580L)
@@ -249,7 +256,21 @@ test_that("CPU-only nvForest installation uses the locked artifact version", {
     serialize = FALSE
   ))
   artifact_version <- "0.4.0"
-  info <- cuda_ml_backend_info()
+  old_cache <- Sys.getenv("CUDA_ML_CACHE_DIR", unset = NA_character_)
+  Sys.setenv(CUDA_ML_CACHE_DIR = cache)
+  on.exit(
+    {
+      if (is.na(old_cache)) {
+        Sys.unsetenv("CUDA_ML_CACHE_DIR")
+      } else {
+        Sys.setenv(CUDA_ML_CACHE_DIR = old_cache)
+      }
+    },
+    add = TRUE
+  )
+  # The archive targets the prebuilt stack, even if another test already
+  # loaded the source backend in this process.
+  info <- callr::r(function() cuda.ml::cuda_ml_backend_info())
   write.dcf(
     matrix(
       c(
@@ -311,18 +332,6 @@ test_that("CPU-only nvForest installation uses the locked artifact version", {
     )),
     backend_sha256 = backend_hash,
     stringsAsFactors = FALSE
-  )
-  old_cache <- Sys.getenv("CUDA_ML_CACHE_DIR", unset = NA_character_)
-  Sys.setenv(CUDA_ML_CACHE_DIR = cache)
-  on.exit(
-    {
-      if (is.na(old_cache)) {
-        Sys.unsetenv("CUDA_ML_CACHE_DIR")
-      } else {
-        Sys.setenv(CUDA_ML_CACHE_DIR = old_cache)
-      }
-    },
-    add = TRUE
   )
   local_mocked_bindings(
     cuda_ml_nvforest_cpu_backend_release = function(required = TRUE) release,

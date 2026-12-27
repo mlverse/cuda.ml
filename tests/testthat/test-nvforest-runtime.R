@@ -134,6 +134,12 @@ test_that("nvForest checkpoint exports round-trip on CPU", {
     "regression.treelite.checkpoint"
   )
   expect_match(metadata$checkpoint$sha256, "^[[:xdigit:]]{64}$")
+  # Treelite checkpoints start with three 32-bit version numbers.
+  version <- readBin(paths[["checkpoint"]], integer(), n = 3L)
+  expect_identical(
+    metadata$backend$treelite_version,
+    paste(version, collapse = ".")
+  )
   expect_identical(metadata$model$mode, "regression")
 
   imported <- cuda_ml_nvforest_import(
@@ -315,7 +321,18 @@ test_that("nvForest supports CPU-only inference and restoration", {
   expect_identical(restored$info$device, "cpu")
   expect_equal(restored$predictions, predictions)
   expect_true(cuda_ml_runtime_audit(device = "cpu"))
-  expect_true(cuda_ml_backend_info()$nvforest_cpu_backend_loaded)
+  backend <- cuda_ml_backend_info()
+  expect_identical(
+    backend$nvforest_cpu_backend_loaded,
+    backend$backend == "download"
+  )
+  if (backend$backend == "download") {
+    expect_error(
+      cuda_ml_install(source = TRUE, dependencies = "host"),
+      "Restart R before changing the selected cuda.ml backend.",
+      fixed = TRUE
+    )
+  }
   expect_equal(predict(model, x), predictions)
   expect_identical(bundled_object$device, "cpu")
   expect_false("inference" %in% names(bundled_state$payload))

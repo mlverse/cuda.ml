@@ -109,7 +109,10 @@ test_that("one nvForest state restores on CPU and GPU", {
 
   expect_equal(cpu_first$cpu, predict(model, x), tolerance = 1e-6)
   expect_equal(cpu_first$gpu, predict(model, x), tolerance = 1e-6)
-  expect_true(cpu_first$info$nvforest_cpu_backend_loaded)
+  expect_identical(
+    cpu_first$info$nvforest_cpu_backend_loaded,
+    cpu_first$info$backend == "download"
+  )
   expect_true(cpu_first$info$backend_loaded)
 })
 
@@ -162,7 +165,7 @@ test_that("nvForest restore options reject other model states", {
   }
 })
 
-test_that("GPU-trained random forests restore for CPU inference", {
+test_that("deploying a GPU-trained forest to CPU requires matching Treelite", {
   skip_if_not(run_gpu_tests, "requires the GPU test environment")
   skip_if_not(
     identical(Sys.getenv("CUDA_ML_CROSS_DEVICE_TESTS"), "true"),
@@ -199,13 +202,31 @@ test_that("GPU-trained random forests restore for CPU inference", {
       suppressPackageStartupMessages(library(cuda.ml))
       cuda_ml_install(device = "cpu")
 
-      model <- cuda_ml_unserialize(state, device = "cpu")
-      unbundled <- bundle::unbundle(readRDS(bundle_path))
-      imported <- cuda_ml_nvforest_import(
-        export_directory,
-        "penguins-random-forest",
-        device = "cpu"
-      )
+      restore <- function() cuda_ml_unserialize(state, device = "cpu")
+      unbundle <- function() bundle::unbundle(readRDS(bundle_path))
+      import <- function() {
+        cuda_ml_nvforest_import(
+          export_directory,
+          "penguins-random-forest",
+          device = "cpu"
+        )
+      }
+      # An isolated CPU deployment uses the published backend, even if the
+      # training session selected a newer source build.
+      if (
+        unserialize(state)$backend$treelite_version !=
+          cuda_ml_backend_info()$treelite_version
+      ) {
+        errors <- vapply(
+          list(restore, unbundle, import),
+          function(f) tryCatch(f(), error = conditionMessage),
+          character(1)
+        )
+        return(list(errors = errors, backend = cuda_ml_backend_info()))
+      }
+      model <- restore()
+      unbundled <- unbundle()
+      imported <- import()
       list(
         class = class(model),
         imported_class = class(imported),
@@ -237,6 +258,21 @@ test_that("GPU-trained random forests restore for CPU inference", {
     stderr = ""
   )
 
+  if (state$backend$treelite_version != deployed$backend$treelite_version) {
+    expect_identical(cuda_ml_backend_info()$backend, "source")
+    expected_error <- sprintf(
+      paste0(
+        "The cuda.ml model-state ABI `cuda_ml_rand_forest_model_state` ",
+        "requires backend `treelite_version` `%s`, but this installation ",
+        "provides `%s`."
+      ),
+      state$backend$treelite_version,
+      deployed$backend$treelite_version
+    )
+    expect_identical(deployed$errors, rep(expected_error, 3L))
+    expect_false(deployed$backend$nvforest_cpu_backend_loaded)
+    return(invisible(NULL))
+  }
   expect_true("cuda_ml_rand_forest" %in% deployed$class)
   expect_true("cuda_ml_rand_forest" %in% deployed$imported_class)
   expect_identical(deployed$info$device, "cpu")

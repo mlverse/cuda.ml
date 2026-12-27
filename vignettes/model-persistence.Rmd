@@ -191,8 +191,13 @@ not keep the deployment device, device identifier, tree layout, chunk size, or
 memory alignment. Restore-time inference options are supported only for current
 nvForest and random-forest states.
 
-Install the complete backend for GPU operation or the smaller CPU backend for
-CPU-only nvForest inference. See the
+Check `cuda_ml_backend_info()` on both hosts before moving a model. Random
+forest and nvForest states require matching Treelite versions. PCA, SVM, and
+UMAP states require matching RAPIDS versions.
+
+The current prebuilt backends use Treelite 4.7.0. To deploy a GPU-trained
+forest on the smaller CPU-only backend, train with the prebuilt GPU backend.
+The source build uses Treelite 4.8.1 and supports both devices. See the
 [installation and runtime guide](install-manage.html) for those workflows.
 
 ## Treat model artifacts as trusted input

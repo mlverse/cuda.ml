@@ -289,6 +289,12 @@ pak::pak("mlverse/cuda.ml")
 cuda.ml::cuda_ml_install()
 ```
 
+To build the development backend with CUDA 13.4.3, RAPIDS 26.12, and
+Treelite 4.8.1, run `cuda.ml::cuda_ml_install(source = TRUE)` in a fresh
+R session with GNU C++ 14 or newer. The default downloads remain on
+RAPIDS 26.06 and Treelite 4.7.0. Use matching Treelite versions when
+moving saved forests between hosts.
+
 ## Appendix
 
 <details>

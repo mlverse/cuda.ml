@@ -67,6 +67,17 @@ test_that("the managed runtime can be prewarmed without loading the backend", {
     "libnvrtc[.]so[.]13$",
     result$cache
   )))
+  if (identical(Sys.getenv("CUDA_ML_TEST_BUILT_BACKENDS"), "true")) {
+    expect_true(all(
+      c(
+        "libcuvs.so",
+        "libkvikio.so",
+        "libnvforest.so",
+        "libnvrtc-builtins.so.13.4"
+      ) %in%
+        basename(result$cache)
+    ))
+  }
 
   messages <- callr::r(
     function(cache) {
@@ -133,8 +144,14 @@ test_that("the CPU-only nvForest backend can be installed independently", {
     )
   )
   expect_true(any(grepl("^cuda[.]ml$", result$third_party_licenses)))
-  expect_true(any(grepl("^nvForest 26[.]06[.]0$", result$third_party_licenses)))
-  expect_true(any(grepl("^Treelite 4[.]7[.]0$", result$third_party_licenses)))
+  expect_true(
+    paste("nvForest", result$info$nvforest_version) %in%
+      result$third_party_licenses
+  )
+  expect_true(
+    paste("Treelite", result$info$treelite_version) %in%
+      result$third_party_licenses
+  )
 })
 
 test_that("the CPU-only nvForest backend passes an explicit audit", {
@@ -159,8 +176,16 @@ test_that("the installed runtime passes an explicit content audit", {
   state <- callr::r(
     function() {
       library(cuda.ml)
+      # An unloaded R DLL can still leave a conflicting RAPIDS library
+      # mapped into the process. Check the OS as well as R's DLL registry.
+      mapped <- function() {
+        grep("/libcuml[.]so$", readLines("/proc/self/maps"), value = TRUE)
+      }
+      before <- mapped()
+      audited <- cuda_ml_runtime_audit()
       list(
-        audited = cuda_ml_runtime_audit(),
+        audited = audited,
+        mapped = setdiff(mapped(), before),
         info = cuda_ml_backend_info()
       )
     }
@@ -170,6 +195,7 @@ test_that("the installed runtime passes an explicit content audit", {
   expect_true(state$info$runtime_installed)
   expect_true(dir.exists(state$info$runtime_path))
   expect_false(state$info$backend_loaded)
+  expect_length(state$mapped, 0L)
 })
 
 test_that("R CMD check can audit the functional backend", {

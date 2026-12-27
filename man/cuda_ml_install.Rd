@@ -58,13 +58,18 @@ neither an NVIDIA GPU nor an NVIDIA driver. It contains no CUDA runtime
 libraries. Install the complete backend separately with
 \code{cuda_ml_install()} when training or GPU inference is needed.
 
-A managed source installation downloads no precompiled cuda.ml backend. It
-downloads and verifies the locked CUDA 13.2.2 and RAPIDS 26.06 development
-artifacts, CMake, and Ninja; builds Treelite 4.7.0 statically; and caches
-that toolchain. Only Linux x86_64 with glibc 2.28 or newer and GNU C++ 14 or
-newer are required on the host. When \code{CUDA_ML_CXX} is unset, the
+The prebuilt backends use RAPIDS 26.06 and Treelite 4.7.0. A managed
+source installation downloads and verifies CUDA 13.4.3 and RAPIDS 26.12
+development artifacts, CMake, and Ninja. It builds Treelite 4.8.1 statically
+and caches the toolchain. The host needs Linux x86_64 with glibc 2.28 or
+newer and GNU C++ 14 or newer. When \code{CUDA_ML_CXX} is unset, the
 installer prefers \code{g++-14}, then \code{g++}, on \code{PATH}. Set
 \code{CUDA_ML_CXX} to override this discovery.
+
+The selected source backend handles both CPU and GPU inference, even when
+the separate CPU backend is installed. Forest states require the same
+Treelite version for training and restoration. To use the prebuilt
+backends again, start a fresh R session and run \code{cuda_ml_install()}.
 
 By default, a managed source build uses \code{nvidia-smi} to detect distinct
 CUDA-visible GPU compute capabilities and compiles their real targets. It
@@ -75,12 +80,13 @@ package's portable list, so GPU-free build hosts remain supported. Set
 usually reduce build time and backend size, but the resulting backend
 supports only those GPU architectures.
 
-A host source installation makes no downloads. It requires CUDA Toolkit
-13.2.2 in \code{CUDA_HOME}; a \code{CUML_PREFIX} containing cuML and
-nvForest 26.06, Treelite 4.7.0 headers, and
-\code{lib/libtreelite_static.a}; an explicit CMake CUDA architecture list in
-\code{CUML_CUDA_ARCHITECTURES}; and GNU C++ 14 or newer in
-\code{CUDA_ML_CXX}. CMake 3.21.1 or newer must be on \code{PATH}.
+A host source installation makes no downloads. Set \code{CUDA_HOME} to
+CUDA Toolkit 13.4.3 and \code{CUML_PREFIX} to a prefix containing RAPIDS
+26.12 (cuML, cuVS, KvikIO, RAFT, RMM, and nvForest), Treelite 4.8.1
+headers, and \code{lib/libtreelite_static.a}. Set
+\code{CUML_CUDA_ARCHITECTURES} to an explicit CMake CUDA architecture
+list and \code{CUDA_ML_CXX} to GNU C++ 14 or newer. CMake 3.21.1 or
+newer must be on \code{PATH}.
 }
 \examples{
 \dontrun{
@@ -95,8 +101,8 @@ cuda_ml_install(source = TRUE, architectures = "native")
 cuda_ml_install(source = TRUE, architectures = "portable")
 
 Sys.setenv(
-  CUDA_HOME = "/usr/local/cuda-13.2",
-  CUML_PREFIX = "/opt/rapids-26.06",
+  CUDA_HOME = "/usr/local/cuda-13.4",
+  CUML_PREFIX = "/opt/rapids-26.12",
   CUML_CUDA_ARCHITECTURES = "86-real",
   CUDA_ML_CXX = "/usr/bin/g++-14"
 )

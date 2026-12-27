@@ -45,6 +45,9 @@ cuda_ml_backend_metadata <- function(pkgname = "cuda.ml") {
 #' modify the cache, access the network, inspect an NVIDIA GPU or driver, or
 #' load native code.
 #'
+#' Once a backend is loaded, its selection and library versions stay fixed
+#' in that R session, even if another session changes the shared cache.
+#'
 #' Use \code{cuda_ml_runtime_audit()} when an explicit deep integrity check is
 #' needed. The audit recomputes recorded hashes, validates native registration,
 #' and, for the complete downloaded backend, validates the managed-runtime
@@ -69,6 +72,8 @@ cuda_ml_backend_info <- function() {
   if (identical(selection$backend, "source")) {
     backend <- "source"
     build_mode <- "local"
+    versions <- cuda_ml_source_versions()
+    metadata[names(versions)] <- versions
     backend_available <- nzchar(system.file("backend-src", package = "cuda.ml"))
     architectures <- character()
     if (cuda_ml_supported_platform()) {
@@ -331,26 +336,28 @@ cuda_ml_runtime_manifest <- function() {
     "RAPIDS",
     "nvForest",
     "Platform",
-    "Minimum-Driver",
-    "NVRTC-Needed-Old",
-    "NVRTC-Needed-New"
+    "Minimum-Driver"
   )
   stopifnot(
     nrow(metadata) == 1L,
     all(required_metadata %in% colnames(metadata))
   )
   metadata <- metadata[1L, , drop = TRUE]
-  nvrtc_needed_old <- unname(metadata[["NVRTC-Needed-Old"]])
-  nvrtc_needed_new <- unname(metadata[["NVRTC-Needed-New"]])
   stopifnot(
-    identical(unname(metadata[["Schema"]]), "2"),
-    identical(unname(metadata[["Platform"]]), platform),
-    nzchar(nvrtc_needed_old),
-    nzchar(nvrtc_needed_new),
-    identical(basename(nvrtc_needed_old), nvrtc_needed_old),
-    identical(basename(nvrtc_needed_new), nvrtc_needed_new),
-    !identical(nvrtc_needed_old, nvrtc_needed_new)
+    metadata[["Schema"]] %in% c("2", "3"),
+    identical(unname(metadata[["Platform"]]), platform)
   )
+  if (metadata[["Schema"]] == "2") {
+    old <- metadata[["NVRTC-Needed-Old"]]
+    new <- metadata[["NVRTC-Needed-New"]]
+    stopifnot(
+      nzchar(old),
+      nzchar(new),
+      identical(basename(old), old),
+      identical(basename(new), new),
+      !identical(old, new)
+    )
+  }
   list(
     path = manifest_path,
     metadata_path = metadata_path,
@@ -1725,13 +1732,17 @@ cuda_ml_install_runtime <- function(identity, final_path) {
     stop("The managed runtime lock does not contain patchelf.", call. = FALSE)
   }
 
-  libcuml <- file.path(libdir, "libcuml.so")
-  cuda_ml_replace_needed(
-    patchelf,
-    libcuml,
-    unname(identity$manifest$metadata[["NVRTC-Needed-Old"]]),
-    unname(identity$manifest$metadata[["NVRTC-Needed-New"]])
-  )
+  # The 26.06 wheel links to a private NVRTC name. In 26.12 cuVS
+  # links to libnvrtc.so.13 directly.
+  metadata <- identity$manifest$metadata
+  if (metadata[["Schema"]] == "2") {
+    cuda_ml_replace_needed(
+      patchelf,
+      file.path(libdir, "libcuml.so"),
+      metadata[["NVRTC-Needed-Old"]],
+      metadata[["NVRTC-Needed-New"]]
+    )
+  }
 
   elf_files <- list.files(libdir, full.names = TRUE)
   elf_files <- elf_files[vapply(elf_files, cuda_ml_is_elf, logical(1))]
@@ -1920,8 +1931,9 @@ cuda_ml_require_backend <- function() {
         call. = FALSE
       )
     }
-    dll <- cuda_ml_load_backend(backend_path)
+    dll <- cuda_ml_load_backend(backend_path, cuda_ml_source_versions())
     .cuda_ml_state$dll <- dll
+    .cuda_ml_state$loaded_selection <- selection
     return(dll)
   }
 
@@ -1949,6 +1961,7 @@ cuda_ml_require_backend <- function() {
 
   dll <- cuda_ml_load_backend(backend_path)
   .cuda_ml_state$dll <- dll
+  .cuda_ml_state$loaded_selection <- selection
   dll
 }
 
@@ -1970,6 +1983,10 @@ cuda_ml_require_nvforest_cpu_backend <- function() {
 
   dll <- cuda_ml_load_nvforest_cpu_backend(backend_path)
   .cuda_ml_state$nvforest_cpu_dll <- dll
+  .cuda_ml_state$loaded_selection <- list(
+    backend = "download",
+    source_hash = NULL
+  )
   dll
 }
 
@@ -1997,21 +2014,41 @@ cuda_ml_nvforest_cpu_symbol <- function(name) {
   symbol
 }
 
-cuda_ml_load_backend <- function(runtime_dir) {
+cuda_ml_load_backend <- function(
+  runtime_dir,
+  metadata = .cuda_ml_state$metadata,
+  probe = FALSE
+) {
   backend <- file.path(
     runtime_dir,
     "lib",
     paste0("cuda.ml", .Platform$dynlib.ext)
   )
-  dll <- dyn.load(backend, local = FALSE, now = TRUE)
-  if (!cuda_ml_backend_registration_valid(dll)) {
-    dyn.unload(backend)
-    stop(
-      "The cached cuda.ml backend failed its registration check.",
-      call. = FALSE
+  if (probe) {
+    # Unloading an R DLL can leave its CUDA dependencies resident. Run the
+    # current validator in a fresh process without loading another copy of
+    # cuda.ml, which can be a different version during development.
+    valid <- callr::r(
+      cuda_ml_backend_registration_valid,
+      args = list(
+        dll = backend,
+        metadata = metadata,
+        symbols = .cuda_ml_state$native_symbols
+      ),
+      user_profile = FALSE
     )
+    if (valid) return(invisible(TRUE))
+  } else {
+    dll <- dyn.load(backend, local = FALSE, now = TRUE)
+    if (cuda_ml_backend_registration_valid(dll, metadata)) {
+      return(dll)
+    }
+    dyn.unload(backend)
   }
-  dll
+  stop(
+    "The cached cuda.ml backend failed its registration check.",
+    call. = FALSE
+  )
 }
 
 cuda_ml_load_nvforest_cpu_backend <- function(runtime_dir) {
@@ -2031,7 +2068,15 @@ cuda_ml_load_nvforest_cpu_backend <- function(runtime_dir) {
   dll
 }
 
-cuda_ml_backend_registration_valid <- function(dll) {
+cuda_ml_backend_registration_valid <- function(
+  dll,
+  metadata = .cuda_ml_state$metadata,
+  symbols = .cuda_ml_state$native_symbols
+) {
+  if (is.character(dll)) {
+    loadNamespace("Rcpp")
+    dll <- dyn.load(dll, local = FALSE, now = TRUE)
+  }
   tryCatch(
     {
       registered <- getDLLRegisteredRoutines(dll)[[".Call"]]
@@ -2050,11 +2095,7 @@ cuda_ml_backend_registration_valid <- function(dll) {
         ,
         drop = FALSE
       ]
-      expected_manifest <- .cuda_ml_state$native_symbols[
-        order(.cuda_ml_state$native_symbols$symbol),
-        ,
-        drop = FALSE
-      ]
+      expected_manifest <- symbols[order(symbols$symbol), , drop = FALSE]
       rownames(registered_manifest) <- NULL
       rownames(expected_manifest) <- NULL
       version_symbol <- getNativeSymbolInfo(
@@ -2064,7 +2105,7 @@ cuda_ml_backend_registration_valid <- function(dll) {
       )
       versions <- do.call(.Call, list(version_symbol))
       toolkit <- as.integer(strsplit(
-        unname(.cuda_ml_state$metadata[["CUDA"]]),
+        unname(metadata[["CUDA"]]),
         ".",
         fixed = TRUE
       )[[1L]])
@@ -2079,15 +2120,15 @@ cuda_ml_backend_registration_valid <- function(dll) {
         ) &&
         identical(
           package_version(versions[["cuml"]]),
-          package_version(unname(.cuda_ml_state$metadata[["RAPIDS"]]))
+          package_version(unname(metadata[["RAPIDS"]]))
         ) &&
         identical(
           package_version(versions[["nvforest"]]),
-          package_version(unname(.cuda_ml_state$metadata[["nvForest"]]))
+          package_version(unname(metadata[["nvForest"]]))
         ) &&
         identical(
           package_version(versions[["treelite"]]),
-          package_version(unname(.cuda_ml_state$metadata[["Treelite"]]))
+          package_version(unname(metadata[["Treelite"]]))
         ) &&
         identical(as.integer(versions[["cuda_runtime"]]), expected_cudart)
     },
@@ -2186,13 +2227,18 @@ cuda_ml_nvforest_cpu_registration_valid <- function(dll) {
 #' libraries. Install the complete backend separately with
 #' \code{cuda_ml_install()} when training or GPU inference is needed.
 #'
-#' A managed source installation downloads no precompiled cuda.ml backend. It
-#' downloads and verifies the locked CUDA 13.2.2 and RAPIDS 26.06 development
-#' artifacts, CMake, and Ninja; builds Treelite 4.7.0 statically; and caches
-#' that toolchain. Only Linux x86_64 with glibc 2.28 or newer and GNU C++ 14 or
-#' newer are required on the host. When \code{CUDA_ML_CXX} is unset, the
+#' The prebuilt backends use RAPIDS 26.06 and Treelite 4.7.0. A managed
+#' source installation downloads and verifies CUDA 13.4.3 and RAPIDS 26.12
+#' development artifacts, CMake, and Ninja. It builds Treelite 4.8.1 statically
+#' and caches the toolchain. The host needs Linux x86_64 with glibc 2.28 or
+#' newer and GNU C++ 14 or newer. When \code{CUDA_ML_CXX} is unset, the
 #' installer prefers \code{g++-14}, then \code{g++}, on \code{PATH}. Set
 #' \code{CUDA_ML_CXX} to override this discovery.
+#'
+#' The selected source backend handles both CPU and GPU inference, even when
+#' the separate CPU backend is installed. Forest states require the same
+#' Treelite version for training and restoration. To use the prebuilt
+#' backends again, start a fresh R session and run \code{cuda_ml_install()}.
 #'
 #' By default, a managed source build uses \code{nvidia-smi} to detect distinct
 #' CUDA-visible GPU compute capabilities and compiles their real targets. It
@@ -2203,12 +2249,13 @@ cuda_ml_nvforest_cpu_registration_valid <- function(dll) {
 #' usually reduce build time and backend size, but the resulting backend
 #' supports only those GPU architectures.
 #'
-#' A host source installation makes no downloads. It requires CUDA Toolkit
-#' 13.2.2 in \code{CUDA_HOME}; a \code{CUML_PREFIX} containing cuML and
-#' nvForest 26.06, Treelite 4.7.0 headers, and
-#' \code{lib/libtreelite_static.a}; an explicit CMake CUDA architecture list in
-#' \code{CUML_CUDA_ARCHITECTURES}; and GNU C++ 14 or newer in
-#' \code{CUDA_ML_CXX}. CMake 3.21.1 or newer must be on \code{PATH}.
+#' A host source installation makes no downloads. Set \code{CUDA_HOME} to
+#' CUDA Toolkit 13.4.3 and \code{CUML_PREFIX} to a prefix containing RAPIDS
+#' 26.12 (cuML, cuVS, KvikIO, RAFT, RMM, and nvForest), Treelite 4.8.1
+#' headers, and \code{lib/libtreelite_static.a}. Set
+#' \code{CUML_CUDA_ARCHITECTURES} to an explicit CMake CUDA architecture
+#' list and \code{CUDA_ML_CXX} to GNU C++ 14 or newer. CMake 3.21.1 or
+#' newer must be on \code{PATH}.
 #'
 #' @examples
 #' \dontrun{
@@ -2223,8 +2270,8 @@ cuda_ml_nvforest_cpu_registration_valid <- function(dll) {
 #' cuda_ml_install(source = TRUE, architectures = "portable")
 #'
 #' Sys.setenv(
-#'   CUDA_HOME = "/usr/local/cuda-13.2",
-#'   CUML_PREFIX = "/opt/rapids-26.06",
+#'   CUDA_HOME = "/usr/local/cuda-13.4",
+#'   CUML_PREFIX = "/opt/rapids-26.12",
 #'   CUML_CUDA_ARCHITECTURES = "86-real",
 #'   CUDA_ML_CXX = "/usr/bin/g++-14"
 #' )
@@ -2277,34 +2324,28 @@ cuda_ml_install <- function(
   }
 
   requested <- if (source) "source" else "download"
+  selected <- cuda_ml_backend_selection()
+  loaded <- !is.null(.cuda_ml_state$loaded_selection)
+  if (loaded && !identical(selected$backend, requested)) {
+    stop(
+      "Restart R before changing the selected cuda.ml backend.",
+      call. = FALSE
+    )
+  }
   if (source) {
     inputs <- cuda_ml_source_build_inputs(dependencies, architectures)
+    if (loaded) {
+      identity <- cuda_ml_source_identity(inputs)
+      if (!identical(selected$source_hash, identity$source_hash)) {
+        stop(
+          "Restart R before changing the source-build inputs.",
+          call. = FALSE
+        )
+      }
+    }
   } else {
     cuda_ml_platform()
     cuda_ml_backend_release()
-  }
-  selected <- cuda_ml_backend_selection()
-  selected_matches <- identical(selected$backend, requested)
-  if (
-    source &&
-      selected_matches &&
-      !is.null(.cuda_ml_state$dll)
-  ) {
-    identity <- cuda_ml_source_identity(inputs)
-    selected_matches <- identical(
-      selected$source_hash,
-      identity$source_hash
-    )
-  }
-  if (
-    !is.null(.cuda_ml_state$dll) &&
-      !selected_matches
-  ) {
-    stop(
-      "Restart R before changing the selected cuda.ml backend or its ",
-      "source-build inputs.",
-      call. = FALSE
-    )
   }
 
   lock <- cuda_ml_acquire_lock("cache-install")
@@ -2397,9 +2438,17 @@ cuda_ml_runtime_audit <- function(device = c("gpu", "cpu")) {
       )
     }
     if (is.null(.cuda_ml_state$dll)) {
-      dll <- cuda_ml_load_backend(backend_path)
-      on.exit(dyn.unload(dll[["path"]]), add = TRUE)
-    } else if (!cuda_ml_backend_registration_valid(.cuda_ml_state$dll)) {
+      cuda_ml_load_backend(
+        backend_path,
+        cuda_ml_source_versions(),
+        probe = TRUE
+      )
+    } else if (
+      !cuda_ml_backend_registration_valid(
+        .cuda_ml_state$dll,
+        cuda_ml_source_versions()
+      )
+    ) {
       stop(
         "The loaded cuda.ml backend failed its registration check.",
         call. = FALSE
@@ -2442,8 +2491,7 @@ cuda_ml_runtime_audit <- function(device = c("gpu", "cpu")) {
     file.path(backend_path, "lib")
   )
   if (is.null(.cuda_ml_state$dll)) {
-    dll <- cuda_ml_load_backend(backend_path)
-    on.exit(dyn.unload(dll[["path"]]), add = TRUE)
+    cuda_ml_load_backend(backend_path, probe = TRUE)
   } else if (!cuda_ml_backend_registration_valid(.cuda_ml_state$dll)) {
     stop(
       "The loaded cuda.ml backend failed its registration check.",
@@ -2462,10 +2510,7 @@ cuda_ml_runtime_audit <- function(device = c("gpu", "cpu")) {
 #' @return Invisibly returns \code{TRUE}.
 #' @export
 cuda_ml_cache_clean <- function() {
-  if (
-    !is.null(.cuda_ml_state$dll) ||
-      !is.null(.cuda_ml_state$nvforest_cpu_dll)
-  ) {
+  if (!is.null(.cuda_ml_state$loaded_selection)) {
     stop(
       "Restart R before cleaning a loaded cuda.ml backend cache.",
       call. = FALSE

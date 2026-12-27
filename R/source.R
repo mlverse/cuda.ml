@@ -1,120 +1,9 @@
-cuda_ml_source_lock_metadata <- function() {
-  path <- system.file(
-    "artifacts",
-    paste0(cuda_ml_platform(), ".tsv"),
-    package = "cuda.ml"
-  )
-  if (!nzchar(path)) {
-    stop("The cuda.ml source-build lock is missing.", call. = FALSE)
-  }
-
-  lines <- readLines(path, warn = FALSE)
-  lines <- lines[startsWith(lines, "# ")]
-  matches <- regmatches(lines, regexec("^# ([^:]+): (.*)$", lines))
-  if (!length(matches) || any(lengths(matches) != 3L)) {
-    stop("The cuda.ml source-build lock is invalid.", call. = FALSE)
-  }
-  metadata <- vapply(matches, `[[`, character(1), 3L)
-  names(metadata) <- vapply(matches, `[[`, character(1), 2L)
-  required <- c(
-    "Schema",
-    "CUDA",
-    "CUDA-Toolkit",
-    "CUDA-Component",
-    "RAPIDS",
-    "nvForest",
-    "Treelite",
-    "CMake",
-    "Ninja",
-    "Platform"
-  )
-  if (
-    !all(required %in% names(metadata)) ||
-      !identical(unname(metadata[["Schema"]]), "1") ||
-      !identical(unname(metadata[["Platform"]]), cuda_ml_platform())
-  ) {
-    stop("The cuda.ml source-build lock is invalid.", call. = FALSE)
-  }
-  metadata
+# A source build can target a newer release than the published backends.
+cuda_ml_source_versions <- function() {
+  cuda_ml_source_build_tools()$cuml_backend_versions()
 }
 
-cuda_ml_source_header_integer <- function(path, name) {
-  if (!file.exists(path)) {
-    return(NA_integer_)
-  }
-  pattern <- paste0(
-    "^#define[[:space:]]+",
-    name,
-    "[[:space:]]+([0-9]+)[[:space:]]*$"
-  )
-  line <- grep(pattern, readLines(path, warn = FALSE), value = TRUE)
-  if (length(line) != 1L) {
-    return(NA_integer_)
-  }
-  as.integer(sub(pattern, "\\1", line))
-}
-
-cuda_ml_source_cuml_version <- function(prefix) {
-  header <- file.path(prefix, "include", "cuml", "version_config.hpp")
-  values <- vapply(
-    c("MAJOR", "MINOR"),
-    function(part) {
-      cuda_ml_source_header_integer(header, paste0("CUML_VERSION_", part))
-    },
-    integer(1)
-  )
-  if (anyNA(values)) {
-    return(NA_character_)
-  }
-  sprintf("%d.%02d", values[[1L]], values[[2L]])
-}
-
-cuda_ml_source_nvforest_version <- function(prefix) {
-  header <- file.path(prefix, "include", "nvforest", "version_config.hpp")
-  values <- vapply(
-    c("MAJOR", "MINOR", "PATCH"),
-    function(part) {
-      cuda_ml_source_header_integer(
-        header,
-        paste0("NVForest_VERSION_", part)
-      )
-    },
-    integer(1)
-  )
-  if (anyNA(values)) {
-    return(NA_character_)
-  }
-  sprintf("%d.%02d.%d", values[[1L]], values[[2L]], values[[3L]])
-}
-
-cuda_ml_source_treelite_version <- function(prefix) {
-  header <- file.path(prefix, "include", "treelite", "version.h")
-  values <- vapply(
-    c("MAJOR", "MINOR", "PATCH"),
-    function(part) {
-      cuda_ml_source_header_integer(header, paste0("TREELITE_VER_", part))
-    },
-    integer(1)
-  )
-  if (anyNA(values)) {
-    return(NA_character_)
-  }
-  paste(values, collapse = ".")
-}
-
-cuda_ml_source_tool_version <- function(path, argument, pattern) {
-  output <- suppressWarnings(tryCatch(
-    system2(path, argument, stdout = TRUE, stderr = TRUE),
-    error = function(e) character()
-  ))
-  line <- grep(pattern, output, value = TRUE)
-  if (length(line) != 1L) {
-    return(NA_character_)
-  }
-  sub(pattern, "\\1", line)
-}
-
-cuda_ml_source_cuda_libdir <- function(cuda_home) {
+cuda_ml_source_cuda_libdir <- function(cuda_home, version) {
   candidates <- unique(file.path(
     cuda_home,
     c("lib64", "targets/x86_64-linux/lib", "lib")
@@ -133,8 +22,9 @@ cuda_ml_source_cuda_libdir <- function(cuda_home) {
   candidates <- candidates[valid]
   if (!length(candidates)) {
     stop(
-      "CUDA_HOME must contain one library directory with the CUDA 13.2 ",
-      "development libraries.",
+      "CUDA_HOME must contain one library directory with the CUDA ",
+      version,
+      " development libraries.",
       call. = FALSE
     )
   }
@@ -239,7 +129,7 @@ cuda_ml_source_architectures <- function(value) {
   }
   if (identical(value, "portable")) {
     message("Using portable CUDA architectures.")
-    value <- unname(.cuda_ml_state$metadata[["Architectures"]])
+    value <- cuda_ml_source_build_tools()$cuml_managed_cuda_architectures()
   }
   architectures <- strsplit(value, ";", fixed = TRUE)[[1L]]
   if (
@@ -266,7 +156,9 @@ cuda_ml_source_compiler_error <- function(path, version = NA_character_) {
   )
   message <- paste(
     "A source installation requires GNU C++ 14 or newer.",
-    "The pinned nvForest 26.06 binary uses GCC 14 C++ symbol mangling."
+    "The pinned nvForest",
+    cuda_ml_source_versions()[["RAPIDS"]],
+    "binary uses GCC 14 C++ symbol mangling."
   )
   if (!is.na(version)) {
     message <- paste0(
@@ -280,7 +172,7 @@ cuda_ml_source_compiler_error <- function(path, version = NA_character_) {
   }
 
   cxx <- unname(Sys.which("g++-14"))
-  cxx_version <- cuda_ml_source_tool_version(
+  cxx_version <- cuda_ml_source_build_tools()$cuml_executable_version(
     cxx,
     "-dumpfullversion",
     "^([0-9]+([.][0-9]+)*)$"
@@ -319,7 +211,7 @@ cuda_ml_source_compiler <- function(path) {
     cuda_ml_source_compiler_error(path)
   }
   path <- normalizePath(path, mustWork = TRUE)
-  cxx_version <- cuda_ml_source_tool_version(
+  cxx_version <- cuda_ml_source_build_tools()$cuml_executable_version(
     path,
     "-dumpfullversion",
     "^([0-9]+([.][0-9]+)*)$"
@@ -336,7 +228,7 @@ cuda_ml_source_compiler <- function(path) {
 cuda_ml_source_cmake <- function(path = unname(Sys.which("cmake"))) {
   stopifnot(is.character(path), length(path) == 1L, !is.na(path))
   cmake <- path
-  cmake_version <- cuda_ml_source_tool_version(
+  cmake_version <- cuda_ml_source_build_tools()$cuml_executable_version(
     cmake,
     "--version",
     "^cmake version ([0-9]+[.][0-9]+[.][0-9]+)$"
@@ -382,6 +274,7 @@ cuda_ml_source_build_inputs <- function(dependencies, architectures = NULL) {
     stop("The cuda.ml source-build lock is missing.", call. = FALSE)
   }
 
+  tools <- cuda_ml_source_build_tools()
   if (identical(dependencies, "managed")) {
     cxx_path <- Sys.getenv("CUDA_ML_CXX", unset = "")
     if (!nzchar(cxx_path)) {
@@ -391,7 +284,6 @@ cuda_ml_source_build_inputs <- function(dependencies, architectures = NULL) {
       }
     }
     compiler <- cuda_ml_source_compiler(cxx_path)
-    tools <- cuda_ml_source_build_tools()
     if (is.null(architectures)) {
       architectures <- cuda_ml_source_native_architectures(required = FALSE)
       if (is.null(architectures)) {
@@ -411,7 +303,7 @@ cuda_ml_source_build_inputs <- function(dependencies, architectures = NULL) {
     cuml_prefix <- managed$prefix
     cmake <- cuda_ml_source_cmake(managed$cmake)
     ninja <- normalizePath(managed$ninja, mustWork = TRUE)
-    ninja_version <- cuda_ml_source_tool_version(
+    ninja_version <- tools$cuml_executable_version(
       ninja,
       "--version",
       "^([0-9]+[.][0-9]+[.][0-9]+)([.].*)?$"
@@ -454,26 +346,15 @@ cuda_ml_source_build_inputs <- function(dependencies, architectures = NULL) {
     stop("CUDA_HOME does not contain bin/nvcc.", call. = FALSE)
   }
 
-  lock <- cuda_ml_source_lock_metadata()
-  nvcc_output <- suppressWarnings(tryCatch(
-    system2(nvcc, "--version", stdout = TRUE, stderr = TRUE),
-    error = function(e) character()
-  ))
-  nvcc_release <- grep("release [0-9]+[.][0-9]+", nvcc_output, value = TRUE)
-  nvcc_component <- grep(", V[0-9]+[.][0-9]+[.][0-9]+", nvcc_output, value = TRUE)
-  if (length(nvcc_release) == 1L) {
-    nvcc_release <- sub(".*release ([0-9]+[.][0-9]+),.*", "\\1", nvcc_release)
-  }
-  if (length(nvcc_component) == 1L) {
-    nvcc_component <- sub(
-      ".*, V([0-9]+[.][0-9]+[.][0-9]+).*",
-      "\\1",
-      nvcc_component
-    )
-  }
+  lock <- tools$cuml_artifact_metadata(platform)
+  nvcc_version <- tools$nvcc_version_from_path(nvcc)
   if (
-    !identical(nvcc_release, unname(lock[["CUDA"]])) ||
-      !identical(nvcc_component, unname(lock[["CUDA-Component"]]))
+    is.null(nvcc_version) ||
+      !identical(as.character(nvcc_version), lock[["CUDA"]]) ||
+      !identical(
+        tools$nvcc_component_version_from_path(nvcc),
+        lock[["CUDA-Component"]]
+      )
   ) {
     stop(
       "CUDA_HOME must contain the locked CUDA ",
@@ -485,31 +366,13 @@ cuda_ml_source_build_inputs <- function(dependencies, architectures = NULL) {
     )
   }
 
-  required <- file.path(
-    cuml_prefix,
-    c(
-      "include/cuml/version_config.hpp",
-      "include/nvforest/forest_model.hpp",
-      "include/nvforest/treelite_importer.hpp",
-      "include/nvforest/version_config.hpp",
-      "include/treelite/c_api.h",
-      "include/treelite/tree.h",
-      "include/treelite/version.h",
-      "lib/libcuml.so",
-      "lib/libnvforest++.so",
-      "lib/libtreelite_static.a"
-    )
-  )
-  versions <- c(
-    cuda_ml_source_cuml_version(cuml_prefix),
-    cuda_ml_source_nvforest_version(cuml_prefix),
-    cuda_ml_source_treelite_version(cuml_prefix)
-  )
-  expected <- unname(lock[c("RAPIDS", "nvForest", "Treelite")])
-  if (any(!file.exists(required)) || !identical(versions, expected)) {
+  if (!tools$check_functional_prefix(cuml_prefix)) {
     stop(
-      "CUML_PREFIX must contain cuML and nvForest 26.06 and Treelite 4.7.0, ",
-      "including lib/libtreelite_static.a.",
+      "CUML_PREFIX must contain RAPIDS ",
+      lock[["RAPIDS"]],
+      " (cuML, cuVS, KvikIO, RAFT, RMM, and nvForest) and Treelite ",
+      lock[["Treelite"]],
+      ", including lib/libtreelite_static.a.",
       call. = FALSE
     )
   }
@@ -517,7 +380,7 @@ cuda_ml_source_build_inputs <- function(dependencies, architectures = NULL) {
   list(
     source = normalizePath(source, mustWork = TRUE),
     cuda_home = cuda_home,
-    cuda_libdir = cuda_ml_source_cuda_libdir(cuda_home),
+    cuda_libdir = cuda_ml_source_cuda_libdir(cuda_home, lock[["CUDA"]]),
     cuml_prefix = cuml_prefix,
     architectures = architectures,
     cxx = compiler$path,
@@ -596,6 +459,7 @@ cuda_ml_source_backend_complete <- function(path, source_hash, audit = FALSE) {
   backend <- file.path(path, "lib", paste0("cuda.ml", .Platform$dynlib.ext))
   inventory <- file.path(path, "inventory.tsv")
   metadata <- cuda_ml_complete_metadata(path)
+  versions <- cuda_ml_source_versions()
   fields <- c(
     "Schema",
     "Source-SHA256",
@@ -603,10 +467,7 @@ cuda_ml_source_backend_complete <- function(path, source_hash, audit = FALSE) {
     "Package-Version",
     "R-Version",
     "Platform",
-    "CUDA",
-    "RAPIDS",
-    "nvForest",
-    "Treelite",
+    names(versions),
     "Architectures",
     "Inventory-SHA256"
   )
@@ -623,22 +484,7 @@ cuda_ml_source_backend_complete <- function(path, source_hash, audit = FALSE) {
       ) ||
       !identical(unname(metadata[["R-Version"]]), cuda_ml_r_version()) ||
       !identical(unname(metadata[["Platform"]]), cuda_ml_platform()) ||
-      !identical(
-        unname(metadata[["CUDA"]]),
-        unname(.cuda_ml_state$metadata[["CUDA"]])
-      ) ||
-      !identical(
-        unname(metadata[["RAPIDS"]]),
-        unname(.cuda_ml_state$metadata[["RAPIDS"]])
-      ) ||
-      !identical(
-        unname(metadata[["nvForest"]]),
-        unname(.cuda_ml_state$metadata[["nvForest"]])
-      ) ||
-      !identical(
-        unname(metadata[["Treelite"]]),
-        unname(.cuda_ml_state$metadata[["Treelite"]])
-      ) ||
+      !identical(metadata[names(versions)], versions) ||
       !identical(
         unname(metadata[["Inventory-SHA256"]]),
         cuda_ml_hash_file(inventory)
@@ -663,6 +509,11 @@ cuda_ml_backend_selection_path <- function() {
 }
 
 cuda_ml_backend_selection <- function() {
+  # Another session can change the shared cache selection. Model state must
+  # describe the libraries that actually loaded in this R process.
+  if (!is.null(.cuda_ml_state$loaded_selection)) {
+    return(.cuda_ml_state$loaded_selection)
+  }
   path <- cuda_ml_backend_selection_path()
   if (!file.exists(path)) {
     return(list(backend = "download", source_hash = NULL))
@@ -837,8 +688,8 @@ cuda_ml_install_source_backend <- function(identity, final_path) {
   }
 
   backend <- file.path(libdir, basename(backend))
-  dll <- cuda_ml_load_backend(cache)
-  dyn.unload(dll[["path"]])
+  versions <- cuda_ml_source_versions()
+  cuda_ml_load_backend(cache, versions, probe = TRUE)
   inventory <- cuda_ml_write_inventory(cache)
   fields <- c(
     Schema = "1",
@@ -847,10 +698,7 @@ cuda_ml_install_source_backend <- function(identity, final_path) {
     `Package-Version` = as.character(utils::packageVersion("cuda.ml")),
     `R-Version` = cuda_ml_r_version(),
     Platform = cuda_ml_platform(),
-    CUDA = unname(.cuda_ml_state$metadata[["CUDA"]]),
-    RAPIDS = unname(.cuda_ml_state$metadata[["RAPIDS"]]),
-    nvForest = unname(.cuda_ml_state$metadata[["nvForest"]]),
-    Treelite = unname(.cuda_ml_state$metadata[["Treelite"]]),
+    versions,
     Architectures = inputs$architectures,
     `CUDA-Home` = inputs$cuda_home,
     `CUML-Prefix` = inputs$cuml_prefix,

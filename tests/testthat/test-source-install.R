@@ -42,7 +42,7 @@ test_that("managed source installation only requires a host compiler", {
   expect_match(state$error, "GNU C[+][+] 14 or newer")
   expect_match(
     state$error,
-    "nvForest 26.06 binary uses GCC 14 C++ symbol mangling",
+    "nvForest 26.12 binary uses GCC 14 C++ symbol mangling",
     fixed = TRUE
   )
   expect_match(
@@ -352,4 +352,69 @@ test_that("host source installation requires explicit build inputs", {
     fixed = TRUE
   )
   expect_false(state$cache_exists)
+})
+
+test_that("host source installation rejects the older download toolchain", {
+  error <- callr::r(function() {
+    root <- tempfile("cuda-ml-toolkit-")
+    bin <- file.path(root, "bin")
+    dir.create(bin, recursive = TRUE)
+    writeLines(c("#!/bin/sh", "echo 14.2.0"), file.path(bin, "g++"))
+    writeLines(
+      c("#!/bin/sh", "echo 'cmake version 4.5.1'"),
+      file.path(bin, "cmake")
+    )
+    writeLines(
+      c("#!/bin/sh", "echo 'release 13.2, V13.2.86'"),
+      file.path(bin, "nvcc")
+    )
+    Sys.chmod(file.path(bin, c("g++", "cmake", "nvcc")), "0755")
+    Sys.setenv(
+      CUDA_ML_CACHE_DIR = file.path(root, "cache"),
+      CUDA_HOME = root,
+      CUML_PREFIX = root,
+      CUDA_ML_CXX = file.path(bin, "g++"),
+      PATH = paste(bin, Sys.getenv("PATH"), sep = .Platform$path.sep)
+    )
+    library(cuda.ml)
+    tryCatch(
+      cuda_ml_install(
+        source = TRUE,
+        dependencies = "host",
+        architectures = "75-real"
+      ),
+      error = conditionMessage
+    )
+  })
+  expect_match(error, "CUDA 13.4.3 toolchain (nvcc 13.4.92)", fixed = TRUE)
+})
+
+test_that("an installed source backend reports its own library versions", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  expect_identical(info$cuda_version, "13.4.3")
+  expect_identical(info$rapids_version, "26.12")
+  expect_identical(info$nvforest_version, "26.12.0")
+  expect_identical(info$treelite_version, "4.8.1")
+})
+
+test_that("changing the cache cannot relabel a loaded source model", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  state <- callr::r(
+    function(path) {
+      library(cuda.ml)
+      model <- cuda_ml_nvforest_load_model(path, device = "cpu")
+      Sys.setenv(CUDA_ML_CACHE_DIR = tempfile("cuda-ml-fresh-cache-"))
+      list(
+        backend = cuda_ml_backend_info()$backend,
+        versions = unserialize(cuda_ml_serialize(model))$backend
+      )
+    },
+    args = list(
+      path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+    )
+  )
+  expect_identical(state$backend, "source")
+  expect_identical(state$versions$treelite_version, info$treelite_version)
 })
