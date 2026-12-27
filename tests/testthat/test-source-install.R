@@ -3,7 +3,7 @@ skip_if_not(
   "requires the native backend platform"
 )
 
-test_that("managed source installation only requires a host compiler", {
+test_that("managed installation checks the compiler without attached packages", {
   cache <- tempfile("cuda-ml-source-cache-")
 
   state <- callr::r(
@@ -25,10 +25,8 @@ test_that("managed source installation only requires a host compiler", {
           "CUML_CUDA_ARCHITECTURES"
         )
       )
-      suppressPackageStartupMessages(library(cuda.ml))
-
       error <- tryCatch(
-        cuda_ml_install(source = TRUE),
+        cuda.ml::cuda_ml_install(source = TRUE),
         error = identity
       )
       list(
@@ -36,7 +34,8 @@ test_that("managed source installation only requires a host compiler", {
         cache_exists = dir.exists(cache)
       )
     },
-    args = list(cache = cache)
+    args = list(cache = cache),
+    env = c(R_DEFAULT_PACKAGES = "NULL")
   )
 
   expect_match(state$error, "GNU C[+][+] 14 or newer")
