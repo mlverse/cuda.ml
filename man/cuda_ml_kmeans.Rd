@@ -31,8 +31,9 @@ the initial value of a centroid. Default: "kmeans++".}
 \item{seed}{Seed to the random number generator. Default: 0.}
 }
 \value{
-A list containing the cluster assignments and the centroid of each
-cluster. Each centroid will be a column within the \code{centroids} matrix.
+A list with zero-based cluster assignments (\code{labels}), a matrix
+with one row per cluster (\code{centroids}), the within-cluster sum of squares
+(\code{inertia}), and the number of iterations (\code{n_iter}).
 }
 \description{
 Run the k-means clustering algorithm.

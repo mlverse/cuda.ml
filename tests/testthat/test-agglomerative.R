@@ -17,3 +17,29 @@ test_that("cuda_ml_agglomerative_clustering() works as expected", {
       unlist(use.names = FALSE)
   )
 })
+
+test_that("pairwise linkage uses the requested distance metric", {
+  set.seed(45)
+  x <- matrix(runif(320, -10, 10), ncol = 5L)
+  unit <- x / sqrt(rowSums(x^2))
+  distances <- list(
+    manhattan = dist(x, method = "manhattan"),
+    l1 = dist(x, method = "manhattan"),
+    cosine = as.dist(1 - tcrossprod(unit))
+  )
+  for (metric in names(distances)) {
+    fit <- cuda_ml_agglomerative_clustering(
+      x,
+      n_clusters = 3L,
+      metric = metric,
+      connectivity = "pairwise"
+    )
+    reference <- cutree(hclust(distances[[metric]], method = "single"), 3L)
+    # The cluster numbering is arbitrary. Compare all pairs of assignments.
+    expect_identical(
+      outer(fit$labels, fit$labels, "=="),
+      outer(reference, reference, "=="),
+      info = metric
+    )
+  }
+})

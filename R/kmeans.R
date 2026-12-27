@@ -28,8 +28,9 @@ kmeans_match_init_method <- function(m = c("kmeans++", "random")) {
 #'   the initial value of a centroid. Default: "kmeans++".
 #' @param seed Seed to the random number generator. Default: 0.
 #'
-#' @return A list containing the cluster assignments and the centroid of each
-#'   cluster. Each centroid will be a column within the `centroids` matrix.
+#' @return A list with zero-based cluster assignments (`labels`), a matrix
+#'   with one row per cluster (`centroids`), the within-cluster sum of squares
+#'   (`inertia`), and the number of iterations (`n_iter`).
 #'
 #' @examples
 #'

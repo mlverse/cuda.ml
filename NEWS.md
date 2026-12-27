@@ -2,6 +2,18 @@
 
 - Development versions can install their pinned prebuilt backends.
 
+- `cuda_ml_install(source = TRUE)` now builds against CUDA 13.4.3,
+  RAPIDS 26.12, nvForest 26.12.0, and Treelite 4.8.1. The default and CPU-only
+  downloads remain on RAPIDS 26.06 and Treelite 4.7.0.
+
+- `cuda_ml_backend_info()` reports the selected build's versions. Once loaded,
+  that build stays active in the R session even if another session changes
+  the shared cache. A selected source build runs both CPU and GPU inference
+  so that saved forest models use the same Treelite version on both devices.
+
+- `cuda_ml_agglomerative_clustering()` now supports pairwise Manhattan
+  (`"manhattan"` or `"l1"`) and cosine distances with both backends.
+
 # cuda.ml 0.4.0
 
 This is a breaking release for users upgrading from the cuda.ml 0.3 release
