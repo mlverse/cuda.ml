@@ -135,6 +135,44 @@ test_that("backend metadata does not provision or load the backend", {
   expect_false(state$value$nvforest_cpu_backend_loaded)
 })
 
+test_that("reloading the namespace preserves resident native backends", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$runtime_installed || info$nvforest_cpu_runtime_installed)
+
+  result <- callr::r(
+    function(path) {
+      library(cuda.ml)
+      model <- cuda_ml_nvforest_load_model(path, device = "cpu")
+      state <- cuda_ml_serialize(model)
+      before <- cuda_ml_backend_info()
+      detach("package:cuda.ml", unload = TRUE)
+      stopifnot(!isNamespaceLoaded("cuda.ml"))
+
+      Sys.setenv(CUDA_ML_CACHE_DIR = tempfile("cuda-ml-fresh-cache-"))
+      library(cuda.ml)
+      after <- cuda_ml_backend_info()
+      restored <- cuda_ml_unserialize(state, device = "cpu")
+      list(
+        before = before,
+        after = after,
+        device = cuda_ml_nvforest_info(restored)$device
+      )
+    },
+    args = list(
+      path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+    )
+  )
+
+  fields <- c(
+    "backend",
+    "treelite_version",
+    "backend_loaded",
+    "nvforest_cpu_backend_loaded"
+  )
+  expect_identical(result$after[fields], result$before[fields])
+  expect_identical(result$device, "cpu")
+})
+
 test_that("cache cleanup is scoped to cuda.ml cache generations", {
   cache <- tempfile("cuda-ml-cache-")
   sentinel <- tempfile("cuda-ml-cache-sentinel-")

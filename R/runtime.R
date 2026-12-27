@@ -1913,6 +1913,40 @@ cuda_ml_prepare_nvforest_cpu_backend <- function() {
   backend_path
 }
 
+cuda_ml_resident_selection <- function(dll, cpu_dll) {
+  if (is.null(dll) && is.null(cpu_dll)) {
+    return(NULL)
+  }
+
+  # Manually loaded DLLs survive unloadNamespace(). Identify the build
+  # from the resident library's own cache, even if the selection changed.
+  selected <- list(backend = "download", source_hash = NULL)
+  valid <- TRUE
+  if (!is.null(dll)) {
+    marker <- cuda_ml_complete_metadata(dirname(dirname(dll[["path"]])))
+    versions <- .cuda_ml_state$metadata
+    if ("Source-SHA256" %in% names(marker)) {
+      selected <- list(
+        backend = "source",
+        source_hash = unname(marker[["Source-SHA256"]])
+      )
+      versions <- cuda_ml_source_versions()
+    }
+    valid <- !is.null(marker) && cuda_ml_backend_registration_valid(dll, versions)
+  }
+  if (!is.null(cpu_dll)) {
+    valid <- valid && selected$backend == "download" &&
+      cuda_ml_nvforest_cpu_registration_valid(cpu_dll)
+  }
+  if (!valid) {
+    stop(
+      "A loaded backend is incompatible with this cuda.ml installation. Restart R.",
+      call. = FALSE
+    )
+  }
+  selected
+}
+
 cuda_ml_require_backend <- function() {
   if (!is.null(.cuda_ml_state$dll)) {
     return(.cuda_ml_state$dll)
