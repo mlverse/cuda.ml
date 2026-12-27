@@ -1,3 +1,12 @@
+test_that("cosine linkage rejects zero vectors before native loading", {
+  x <- rbind(c(0, 0), c(1, 0), c(0, 1), c(0, 1))
+  expect_error(
+    cuda_ml_agglomerative_clustering(x, n_clusters = 3L, metric = "cosine"),
+    "Cosine distance is undefined for zero vectors",
+    fixed = TRUE
+  )
+})
+
 skip_if_not(run_gpu_tests, "requires the GPU test environment")
 
 context("Agglomerative Clustering")

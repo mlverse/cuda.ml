@@ -14,7 +14,8 @@ agglomerative_clustering_match_metric <- function(
 #' @template model-with-numeric-input
 #' @param n_clusters The number of clusters to find. Default: 2L.
 #' @param metric Metric used for linkage computation. Must be one of
-#'   \{"euclidean", "l1", "l2", "manhattan", "cosine"\}. With "knn"
+#'   \{"euclidean", "l1", "l2", "manhattan", "cosine"\}. Cosine distance
+#'   requires a nonzero vector in every row of \code{x}. With "knn"
 #'   connectivity, use "euclidean" or its alias "l2". The backend uses
 #'   Euclidean distances to join disconnected components. Default: "euclidean".
 #' @param connectivity The type of connectivity matrix to compute. Must be one
@@ -75,6 +76,9 @@ cuda_ml_agglomerative_clustering <- function(
   metric <- agglomerative_clustering_match_metric(metric)
   connectivity <- match.arg(connectivity)
   x <- as.matrix(x)
+  if (metric == 2L && any(rowSums(x != 0) == 0)) {
+    stop("Cosine distance is undefined for zero vectors.", call. = FALSE)
+  }
 
   # cuVS's dense linkage kernel only accepts L2. The neighbor graph supports
   # the other metrics and caps k at n, so an offset of n gives every edge.

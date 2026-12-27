@@ -19,7 +19,8 @@ and should consist of numeric values only.}
 \item{n_clusters}{The number of clusters to find. Default: 2L.}
 
 \item{metric}{Metric used for linkage computation. Must be one of
-\{"euclidean", "l1", "l2", "manhattan", "cosine"\}. With "knn"
+\{"euclidean", "l1", "l2", "manhattan", "cosine"\}. Cosine distance
+requires a nonzero vector in every row of \code{x}. With "knn"
 connectivity, use "euclidean" or its alias "l2". The backend uses
 Euclidean distances to join disconnected components. Default: "euclidean".}
 
