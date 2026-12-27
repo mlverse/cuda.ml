@@ -2236,7 +2236,9 @@ cuda_ml_nvforest_cpu_registration_valid <- function(dll) {
 #' \code{CUDA_ML_CXX} to override this discovery.
 #'
 #' The selected source backend handles both CPU and GPU inference, even when
-#' the separate CPU backend is installed. Forest states require the same
+#' the separate CPU backend is installed. If an upgrade makes the selected
+#' source build unusable, \code{cuda_ml_install(device = "cpu")} selects the
+#' prebuilt backend in a fresh session. Forest states require the same
 #' Treelite version for training and restoration. To use the prebuilt
 #' backends again, start a fresh R session and run \code{cuda_ml_install()}.
 #'
@@ -2320,6 +2322,13 @@ cuda_ml_install <- function(
     lock <- cuda_ml_acquire_lock("cache-install")
     on.exit(filelock::unlock(lock), add = TRUE)
     cuda_ml_prepare_nvforest_cpu_backend()
+    selected <- cuda_ml_backend_selection()
+    if (is.null(.cuda_ml_state$loaded_selection) && selected$backend == "source") {
+      path <- cuda_ml_source_backend_path(selected$source_hash)
+      if (!cuda_ml_source_backend_complete(path, selected$source_hash)) {
+        cuda_ml_write_backend_selection("download")
+      }
+    }
     return(invisible(TRUE))
   }
 
