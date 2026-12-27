@@ -68,3 +68,35 @@ test_that("cosine linkage is invariant to positive row scales", {
     )
   }
 })
+
+test_that("Manhattan linkage preserves small differences at large offsets", {
+  x <- matrix(1.5e9 + c(0, 1, 30, 31), ncol = 1)
+  for (metric in c("manhattan", "l1")) {
+    fit <- cuda_ml_agglomerative_clustering(x, n_clusters = 2L, metric = metric)
+    expect_identical(fit$labels == fit$labels[1L], c(TRUE, TRUE, FALSE, FALSE))
+  }
+})
+
+test_that("Manhattan linkage is invariant to a common positive scale", {
+  x <- matrix(c(0, 1, 30, 31), ncol = 1)
+  for (scale in c(1e-50, 1e50)) {
+    fit <- cuda_ml_agglomerative_clustering(
+      x * scale,
+      n_clusters = 2L,
+      metric = "manhattan"
+    )
+    expect_identical(fit$labels == fit$labels[1L], c(TRUE, TRUE, FALSE, FALSE))
+  }
+})
+
+test_that("cosine linkage separates nearly parallel directions", {
+  for (offset in c(0, 1)) {
+    x <- cbind(1, offset + c(0, 2^-28, 0, 2^-28))
+    fit <- cuda_ml_agglomerative_clustering(
+      x,
+      n_clusters = 2L,
+      metric = "cosine"
+    )
+    expect_identical(fit$labels == fit$labels[1L], c(TRUE, FALSE, TRUE, FALSE))
+  }
+})

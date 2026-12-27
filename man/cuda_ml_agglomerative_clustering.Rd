@@ -54,6 +54,12 @@ merged to form node \code{(nrow(x) + i)} in the \code{i}-th iteration.
 Recursively merge the pair of clusters that minimally increases a given
 linkage distance.
 }
+\details{
+The backend computes distances in single precision. For Manhattan
+and cosine linkage, cuda.ml centers and rescales coordinates in double
+precision first. Distances that are close at single precision can still
+tie.
+}
 \examples{
 
 library(cuda.ml)

@@ -1,11 +1,3 @@
-agglomerative_clustering_match_metric <- function(
-  metric = c("euclidean", "l1", "l2", "manhattan", "cosine")
-) {
-  metric <- match.arg(metric)
-
-  switch(metric, euclidean = 1L, l1 = 3L, l2 = 1L, manhattan = 3L, cosine = 2L)
-}
-
 #' Perform single-linkage agglomerative clustering.
 #'
 #' Recursively merge the pair of clusters that minimally increases a given
@@ -31,6 +23,11 @@ agglomerative_clustering_match_metric <- function(
 #' @param n_neighbors The offset added to \code{floor(log2(nrow(x)))} to
 #'   determine the number of neighbors when \code{connectivity} is "knn".
 #'   The count is capped at the number of rows. Default: 15L.
+#'
+#' @details The backend computes distances in single precision. For Manhattan
+#'   and cosine linkage, cuda.ml centers and rescales coordinates in double
+#'   precision first. Distances that are close at single precision can still
+#'   tie.
 #'
 #' @return A clustering object with the following attributes:
 #'   "n_clusters": The number of clusters found by the algorithm.
@@ -73,21 +70,41 @@ cuda_ml_agglomerative_clustering <- function(
   connectivity = c("pairwise", "knn"),
   n_neighbors = 15L
 ) {
-  metric <- agglomerative_clustering_match_metric(metric)
+  metric <- match.arg(metric)
   connectivity <- match.arg(connectivity)
   x <- as.matrix(x)
-  if (metric == 2L) {
-    # Preserve directions while keeping single-precision norms in range.
+  if (metric == "cosine") {
+    # Squared L2 between unit vectors is twice their cosine distance.
+    # Scale first so the norms stay in range even for very large or tiny rows.
     scales <- apply(abs(x), 1L, max)
     if (any(scales == 0)) {
       stop("Cosine distance is undefined for zero vectors.", call. = FALSE)
     }
     x <- x / scales
+    x <- x / sqrt(rowSums(x * x))
+  }
+
+  # Use direct differences (L2Unexpanded) for cosine to avoid cancellation
+  # when the dot product of two nearly parallel unit vectors rounds to one.
+  distance <- switch(
+    metric,
+    euclidean = 1L,
+    l2 = 1L,
+    l1 = 3L,
+    manhattan = 3L,
+    cosine = 4L
+  )
+  if (distance != 1L) {
+    # A translation and a common positive scale preserve the linkage order.
+    center <- as.double(apply(x, 2L, stats::median))
+    x <- sweep(x, 2L, center, "-")
+    scale <- max(abs(x))
+    if (scale > 0) x <- x / scale
   }
 
   # cuVS's dense linkage kernel only accepts L2. The neighbor graph supports
   # the other metrics and caps k at n, so an offset of n gives every edge.
-  if (connectivity == "pairwise" && metric != 1L) {
+  if (connectivity == "pairwise" && distance != 1L) {
     connectivity <- "knn"
     n_neighbors <- nrow(x)
   }
@@ -95,7 +112,7 @@ cuda_ml_agglomerative_clustering <- function(
   .agglomerative_clustering(
     x = x,
     pairwise_conn = identical(connectivity, "pairwise"),
-    metric = metric,
+    metric = distance,
     n_neighbors = as.integer(n_neighbors),
     n_clusters = as.integer(n_clusters)
   )
