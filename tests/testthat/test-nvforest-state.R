@@ -117,10 +117,7 @@ test_that("one nvForest state restores on CPU and GPU", {
 })
 
 test_that("restore-time nvForest options are applied", {
-  skip_if_not(
-    cuda_ml_backend_info()$nvforest_cpu_runtime_installed,
-    "requires the CPU-only nvForest runtime"
-  )
+  skip_if_not(run_nvforest_cpu_tests, "requires CPU nvForest inference")
 
   model <- cuda_ml_nvforest_load_model(
     test_path("fixtures", "nvforest", "xgboost.ubj"),

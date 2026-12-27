@@ -136,8 +136,7 @@ test_that("backend metadata does not provision or load the backend", {
 })
 
 test_that("reloading the namespace preserves resident native backends", {
-  info <- cuda_ml_backend_info()
-  skip_if_not(info$runtime_installed || info$nvforest_cpu_runtime_installed)
+  skip_if_not(run_nvforest_cpu_tests, "requires CPU nvForest inference")
 
   result <- callr::r(
     function(path) {

@@ -76,10 +76,7 @@ test_that("the complete backend retains CPU nvForest inference", {
 })
 
 test_that("nvForest loads every advertised model format", {
-  skip_if_not(
-    cuda_ml_backend_info()$nvforest_cpu_runtime_installed,
-    "requires the CPU-only nvForest runtime"
-  )
+  skip_if_not(run_nvforest_cpu_tests, "requires CPU nvForest inference")
 
   for (case in nvforest_format_cases) {
     model <- cuda_ml_nvforest_load_model(
@@ -100,11 +97,7 @@ test_that("nvForest loads every advertised model format", {
 })
 
 test_that("nvForest checkpoint exports round-trip on CPU", {
-  skip_if_not(
-    cuda_ml_backend_info()$nvforest_cpu_runtime_installed ||
-      cuda_ml_backend_info()$runtime_installed,
-    "requires an nvForest runtime"
-  )
+  skip_if_not(run_nvforest_cpu_tests, "requires CPU nvForest inference")
 
   x <- nvforest_fixture_data
   model <- cuda_ml_nvforest_load_model(
@@ -194,10 +187,7 @@ test_that("nvForest checkpoint exports round-trip on CPU", {
 })
 
 test_that("nvForest infers every documented model suffix", {
-  skip_if_not(
-    cuda_ml_backend_info()$nvforest_cpu_runtime_installed,
-    "requires the CPU-only nvForest runtime"
-  )
+  skip_if_not(run_nvforest_cpu_tests, "requires CPU nvForest inference")
 
   for (case in nvforest_format_cases[seq_len(4L)]) {
     fixture <- test_path("fixtures", "nvforest", case$file)
@@ -242,6 +232,7 @@ test_that("nvForest infers every documented model suffix", {
 })
 
 test_that("nvForest supports CPU-only inference and restoration", {
+  skip_if_not(run_nvforest_cpu_tests, "requires CPU nvForest inference")
   skip_if_not(
     cuda_ml_backend_info()$nvforest_cpu_runtime_installed,
     "requires the CPU-only nvForest runtime"
