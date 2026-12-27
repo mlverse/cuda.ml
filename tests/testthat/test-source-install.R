@@ -463,3 +463,49 @@ test_that("the first restore loads the backend used to check compatibility", {
   )
   expect_identical(versions$treelite_version, info$treelite_version)
 })
+
+test_that("CPU installation checks the selected source build's dependencies", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  skip_if_not(info$nvforest_cpu_runtime_installed)
+
+  # Keep the installed libraries intact and change only the test selection.
+  original <- Sys.getenv(
+    "CUDA_ML_CACHE_DIR",
+    tools::R_user_dir("cuda.ml", "cache")
+  )
+  cache <- tempfile("cuda-ml-source-upgrade-")
+  dir.create(cache)
+  on.exit(unlink(cache, recursive = TRUE))
+  libraries <- c("source-backends-v1", "nvforest-cpu-backends-v1")
+  stopifnot(
+    file.symlink(file.path(original, libraries), file.path(cache, libraries)),
+    file.copy(
+      file.path(original, "backend-selection-v1"),
+      cache,
+      recursive = TRUE
+    )
+  )
+  install <- function(path) {
+    library(cuda.ml)
+    before <- cuda_ml_backend_info()
+    stopifnot(before$backend == "source", before$runtime_installed)
+    cuda_ml_install(device = "cpu")
+    cuda_ml_nvforest_load_model(path, device = "cpu")
+    cuda_ml_backend_info()$backend
+  }
+  args <- list(
+    path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+  )
+  env <- c(CUDA_ML_CACHE_DIR = cache)
+  expect_identical(callr::r(install, args = args, env = env), "source")
+
+  # Shadow a linked library to simulate a broken host RAPIDS installation.
+  file.create(file.path(cache, "libcuml.so"))
+  env["LD_LIBRARY_PATH"] <- paste(
+    cache,
+    Sys.getenv("LD_LIBRARY_PATH"),
+    sep = ":"
+  )
+  expect_identical(callr::r(install, args = args, env = env), "download")
+})

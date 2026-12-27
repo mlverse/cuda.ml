@@ -67,8 +67,8 @@ installer prefers \code{g++-14}, then \code{g++}, on \code{PATH}. Set
 \code{CUDA_ML_CXX} to override this discovery.
 
 The selected source backend handles both CPU and GPU inference, even when
-the separate CPU backend is installed. If an upgrade makes the selected
-source build unusable, \code{cuda_ml_install(device = "cpu")} selects the
+the separate CPU backend is installed. If the selected source build can
+no longer load, \code{cuda_ml_install(device = "cpu")} selects the
 prebuilt backend in a fresh session. Forest states require the same
 Treelite version for training and restoration. To use the prebuilt
 backends again, start a fresh R session and run \code{cuda_ml_install()}.

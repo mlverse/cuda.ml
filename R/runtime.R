@@ -2048,6 +2048,21 @@ cuda_ml_nvforest_cpu_symbol <- function(name) {
   symbol
 }
 
+cuda_ml_probe_backend <- function(backend, metadata) {
+  # Unloading an R DLL can leave its CUDA dependencies resident. Run the
+  # current validator in a fresh process without loading another copy of
+  # cuda.ml, which can be a different version during development.
+  callr::r(
+    cuda_ml_backend_registration_valid,
+    args = list(
+      dll = backend,
+      metadata = metadata,
+      symbols = .cuda_ml_state$native_symbols
+    ),
+    user_profile = FALSE
+  )
+}
+
 cuda_ml_load_backend <- function(
   runtime_dir,
   metadata = .cuda_ml_state$metadata,
@@ -2059,19 +2074,7 @@ cuda_ml_load_backend <- function(
     paste0("cuda.ml", .Platform$dynlib.ext)
   )
   if (probe) {
-    # Unloading an R DLL can leave its CUDA dependencies resident. Run the
-    # current validator in a fresh process without loading another copy of
-    # cuda.ml, which can be a different version during development.
-    valid <- callr::r(
-      cuda_ml_backend_registration_valid,
-      args = list(
-        dll = backend,
-        metadata = metadata,
-        symbols = .cuda_ml_state$native_symbols
-      ),
-      user_profile = FALSE
-    )
-    if (valid) return(invisible(TRUE))
+    if (cuda_ml_probe_backend(backend, metadata)) return(invisible(TRUE))
   } else {
     dll <- dyn.load(backend, local = FALSE, now = TRUE)
     if (cuda_ml_backend_registration_valid(dll, metadata)) {
@@ -2107,12 +2110,12 @@ cuda_ml_backend_registration_valid <- function(
   metadata = .cuda_ml_state$metadata,
   symbols = .cuda_ml_state$native_symbols
 ) {
-  if (is.character(dll)) {
-    loadNamespace("Rcpp")
-    dll <- dyn.load(dll, local = FALSE, now = TRUE)
-  }
   tryCatch(
     {
+      if (is.character(dll)) {
+        loadNamespace("Rcpp")
+        dll <- dyn.load(dll, local = FALSE, now = TRUE)
+      }
       registered <- getDLLRegisteredRoutines(dll)[[".Call"]]
       registered_manifest <- data.frame(
         symbol = names(registered),
@@ -2270,8 +2273,8 @@ cuda_ml_nvforest_cpu_registration_valid <- function(dll) {
 #' \code{CUDA_ML_CXX} to override this discovery.
 #'
 #' The selected source backend handles both CPU and GPU inference, even when
-#' the separate CPU backend is installed. If an upgrade makes the selected
-#' source build unusable, \code{cuda_ml_install(device = "cpu")} selects the
+#' the separate CPU backend is installed. If the selected source build can
+#' no longer load, \code{cuda_ml_install(device = "cpu")} selects the
 #' prebuilt backend in a fresh session. Forest states require the same
 #' Treelite version for training and restoration. To use the prebuilt
 #' backends again, start a fresh R session and run \code{cuda_ml_install()}.
@@ -2357,9 +2360,16 @@ cuda_ml_install <- function(
     on.exit(filelock::unlock(lock), add = TRUE)
     cuda_ml_prepare_nvforest_cpu_backend()
     selected <- cuda_ml_backend_selection()
-    if (is.null(.cuda_ml_state$loaded_selection) && selected$backend == "source") {
+    if (
+      is.null(.cuda_ml_state$loaded_selection) && selected$backend == "source"
+    ) {
       path <- cuda_ml_source_backend_path(selected$source_hash)
-      if (!cuda_ml_source_backend_complete(path, selected$source_hash)) {
+      usable <- cuda_ml_source_backend_complete(
+        path,
+        selected$source_hash,
+        probe = TRUE
+      )
+      if (!usable) {
         cuda_ml_write_backend_selection("download")
       }
     }

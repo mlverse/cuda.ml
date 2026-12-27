@@ -462,7 +462,12 @@ cuda_ml_source_backend_path <- function(source_hash) {
   )
 }
 
-cuda_ml_source_backend_complete <- function(path, source_hash, audit = FALSE) {
+cuda_ml_source_backend_complete <- function(
+  path,
+  source_hash,
+  audit = FALSE,
+  probe = FALSE
+) {
   backend <- file.path(path, "lib", paste0("cuda.ml", .Platform$dynlib.ext))
   inventory <- file.path(path, "inventory.tsv")
   metadata <- cuda_ml_complete_metadata(path)
@@ -498,6 +503,10 @@ cuda_ml_source_backend_complete <- function(path, source_hash, audit = FALSE) {
       ) ||
       !cuda_ml_inventory_complete(path, audit = audit)
   ) {
+    return(FALSE)
+  }
+  # Host libraries can disappear independently of the cached source build.
+  if (probe && !cuda_ml_probe_backend(backend, versions)) {
     return(FALSE)
   }
   !audit || identical(
