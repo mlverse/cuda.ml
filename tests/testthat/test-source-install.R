@@ -424,3 +424,42 @@ test_that("changing the cache cannot relabel a loaded source model", {
   expect_identical(state$backend, "source")
   expect_identical(state$versions$treelite_version, info$treelite_version)
 })
+
+test_that("the first restore loads the backend used to check compatibility", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  model <- cuda_ml_nvforest_load_model(
+    test_path("fixtures", "nvforest", "xgboost.ubj"),
+    device = "cpu"
+  )
+  versions <- callr::r(
+    function(state) {
+      library(cuda.ml)
+      # Expose the same source files with the default download selection.
+      original <- Sys.getenv(
+        "CUDA_ML_CACHE_DIR",
+        tools::R_user_dir("cuda.ml", "cache")
+      )
+      cache <- tempfile("cuda-ml-switched-cache-")
+      dir.create(cache)
+      stopifnot(file.symlink(
+        file.path(original, "source-backends-v1"),
+        file.path(cache, "source-backends-v1")
+      ))
+      # Switch after compatibility checks and before the first native call.
+      registerS3method("as.integer", "switch_backend", function(x, ...) {
+        Sys.setenv(CUDA_ML_CACHE_DIR = cache)
+        unclass(x)
+      })
+      restored <- cuda_ml_unserialize(
+        state,
+        device = "cpu",
+        align_bytes = structure(64L, class = "switch_backend")
+      )
+      stopifnot(identical(Sys.getenv("CUDA_ML_CACHE_DIR"), cache))
+      unserialize(cuda_ml_serialize(restored))$backend
+    },
+    args = list(state = cuda_ml_serialize(model))
+  )
+  expect_identical(versions$treelite_version, info$treelite_version)
+})

@@ -935,7 +935,7 @@ cuda_ml_nvforest_import <- function(
   )
   nvforest_validate_export_manifest(metadata, paths)
   state <- nvforest_export_state(metadata, paths[["checkpoint"]])
-  object <- cuda_ml_set_state_with_options(
+  object <- cuda_ml_restore_model_state(
     state,
     list(
       device = device,

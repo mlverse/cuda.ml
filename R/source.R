@@ -518,8 +518,10 @@ cuda_ml_backend_selection_path <- function() {
 cuda_ml_backend_selection <- function() {
   # Another session can change the shared cache selection. Model state must
   # describe the libraries that actually loaded in this R process.
-  if (!is.null(.cuda_ml_state$loaded_selection)) {
-    return(.cuda_ml_state$loaded_selection)
+  selection <- .cuda_ml_state$loaded_selection %||%
+    .cuda_ml_state$restore_selection
+  if (!is.null(selection)) {
+    return(selection)
   }
   path <- cuda_ml_backend_selection_path()
   if (!file.exists(path)) {
