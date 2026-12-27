@@ -1,6 +1,8 @@
 # A source build can target a newer release than the published backends.
 cuda_ml_source_versions <- function() {
-  cuda_ml_source_build_tools()$cuml_backend_versions()
+  # An in-place package update can replace the lock while the DLL is in use.
+  .cuda_ml_state$loaded_selection$versions %||%
+    cuda_ml_source_build_tools()$cuml_backend_versions()
 }
 
 cuda_ml_source_cuda_libdir <- function(cuda_home, version) {

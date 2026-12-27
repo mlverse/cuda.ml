@@ -1926,11 +1926,12 @@ cuda_ml_resident_selection <- function(dll, cpu_dll) {
     marker <- cuda_ml_complete_metadata(dirname(dirname(dll[["path"]])))
     versions <- .cuda_ml_state$metadata
     if ("Source-SHA256" %in% names(marker)) {
+      versions <- cuda_ml_source_versions()
       selected <- list(
         backend = "source",
-        source_hash = unname(marker[["Source-SHA256"]])
+        source_hash = unname(marker[["Source-SHA256"]]),
+        versions = versions
       )
-      versions <- cuda_ml_source_versions()
     }
     valid <- !is.null(marker) && cuda_ml_backend_registration_valid(dll, versions)
   }
@@ -1965,7 +1966,8 @@ cuda_ml_require_backend <- function() {
         call. = FALSE
       )
     }
-    dll <- cuda_ml_load_backend(backend_path, cuda_ml_source_versions())
+    selection$versions <- cuda_ml_source_versions()
+    dll <- cuda_ml_load_backend(backend_path, selection$versions)
     .cuda_ml_state$dll <- dll
     .cuda_ml_state$loaded_selection <- selection
     return(dll)
