@@ -59,6 +59,8 @@ The backend computes distances in single precision. For Manhattan
 and cosine linkage, cuda.ml removes common offsets and rescales the
 coordinates in double precision first. When values span a wide range,
 small differences can still disappear in single precision and cause ties.
+On RAPIDS 26.06, exact duplicates alongside very small nonzero distances
+can also prevent the backend from constructing the minimum spanning tree.
 }
 \examples{
 

@@ -28,6 +28,8 @@
 #'   and cosine linkage, cuda.ml removes common offsets and rescales the
 #'   coordinates in double precision first. When values span a wide range,
 #'   small differences can still disappear in single precision and cause ties.
+#'   On RAPIDS 26.06, exact duplicates alongside very small nonzero distances
+#'   can also prevent the backend from constructing the minimum spanning tree.
 #'
 #' @return A clustering object with the following attributes:
 #'   "n_clusters": The number of clusters found by the algorithm.
@@ -106,7 +108,13 @@ cuda_ml_agglomerative_clustering <- function(
     }
     x <- sweep(x, 2L, origin, "-")
     scale <- max(abs(x))
-    if (scale > 0) x <- x / scale
+    if (scale > 0) {
+      # Roundoff next to exact duplicates can break the 26.06 spanning tree.
+      # Only discard residuals negligible at both the origin and data scale.
+      tolerance <- .Machine$double.eps * pmin(abs(origin), scale)
+      x[sweep(abs(x), 2L, tolerance, "<=")] <- 0
+      x <- x / scale
+    }
   }
 
   # cuVS's dense linkage kernel only accepts L2. The neighbor graph supports

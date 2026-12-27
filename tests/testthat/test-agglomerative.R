@@ -107,6 +107,33 @@ test_that("cosine linkage groups proportional vectors", {
   expect_identical(fit$labels == fit$labels[1L], c(TRUE, FALSE, TRUE, FALSE))
 })
 
+test_that("cosine linkage handles roundoff in a constant unit coordinate", {
+  x <- cbind(1, c(1.3, -1.3, 1.3, -1.3)) * c(1, 1, 7, 1)
+  cosine <- cuda_ml_agglomerative_clustering(x, metric = "cosine")
+  expect_identical(
+    cosine$labels == cosine$labels[1L],
+    c(TRUE, FALSE, TRUE, FALSE)
+  )
+})
+
+test_that("Manhattan linkage handles roundoff beside an exact duplicate", {
+  x <- cbind(c(0.1 + 0.2, 0.3, 1, 1))
+  manhattan <- cuda_ml_agglomerative_clustering(x, metric = "manhattan")
+  expect_identical(
+    manhattan$labels == manhattan$labels[1L],
+    c(TRUE, TRUE, FALSE, FALSE)
+  )
+
+  # The same difference is meaningful when the entire range is tiny.
+  x[3:4, ] <- 0.3 + .Machine$double.eps
+  fit <- cuda_ml_agglomerative_clustering(
+    x,
+    n_clusters = 3L,
+    metric = "manhattan"
+  )
+  expect_identical(which(fit$labels == fit$labels[3L]), c(3L, 4L))
+})
+
 test_that("cosine linkage separates nearly parallel directions", {
   for (offset in c(0, 1)) {
     x <- cbind(1, offset + c(0, 2^-28, 0, 2^-28))
