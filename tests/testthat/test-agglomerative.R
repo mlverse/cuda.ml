@@ -118,11 +118,10 @@ test_that("cosine linkage handles roundoff in a constant unit coordinate", {
 
 test_that("Manhattan linkage handles roundoff beside an exact duplicate", {
   x <- cbind(c(0.1 + 0.2, 0.3, 1, 1))
-  manhattan <- cuda_ml_agglomerative_clustering(x, metric = "manhattan")
-  expect_identical(
-    manhattan$labels == manhattan$labels[1L],
-    c(TRUE, TRUE, FALSE, FALSE)
-  )
+  for (scale in c(1, 1e200, -1e-200)) {
+    fit <- cuda_ml_agglomerative_clustering(x * scale, metric = "manhattan")
+    expect_identical(fit$labels == fit$labels[1L], c(TRUE, TRUE, FALSE, FALSE))
+  }
 
   # The same difference is meaningful when the entire range is tiny.
   x[3:4, ] <- 0.3 + .Machine$double.eps

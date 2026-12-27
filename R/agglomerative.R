@@ -110,8 +110,8 @@ cuda_ml_agglomerative_clustering <- function(
     scale <- max(abs(x))
     if (scale > 0) {
       # Roundoff next to exact duplicates can break the 26.06 spanning tree.
-      # Only discard residuals negligible at both the origin and data scale.
-      tolerance <- .Machine$double.eps * pmin(abs(origin), scale)
+      # Allow one rounding unit per operand, bounded by the centered range.
+      tolerance <- 2 * .Machine$double.eps * pmin(abs(origin), scale)
       x[sweep(abs(x), 2L, tolerance, "<=")] <- 0
       x <- x / scale
     }
