@@ -101,6 +101,12 @@ test_that("Manhattan linkage retains nearby points alongside distant ones", {
   }
 })
 
+test_that("cosine linkage groups proportional vectors", {
+  x <- cbind(1, 0.3 + c(0, 1, 0, 1)) * c(1, 1, 3, 7)
+  fit <- cuda_ml_agglomerative_clustering(x, n_clusters = 2L, metric = "cosine")
+  expect_identical(fit$labels == fit$labels[1L], c(TRUE, FALSE, TRUE, FALSE))
+})
+
 test_that("cosine linkage separates nearly parallel directions", {
   for (offset in c(0, 1)) {
     x <- cbind(1, offset + c(0, 2^-28, 0, 2^-28))

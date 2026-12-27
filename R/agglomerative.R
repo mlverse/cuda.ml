@@ -95,10 +95,15 @@ cuda_ml_agglomerative_clustering <- function(
     cosine = 4L
   )
   if (distance != 1L) {
-    # Use the point nearest zero in each column's range. This removes common
-    # offsets without moving small values away from zero in mixed-scale data.
     bounds <- apply(x, 2L, range)
-    origin <- pmin(pmax(0, bounds[1L, ]), bounds[2L, ])
+    origin <- if (metric == "cosine") {
+      # Center unit vectors symmetrically. Tiny residuals at a range endpoint
+      # can break the 26.06 spanning tree for proportional vectors.
+      colMeans(bounds)
+    } else {
+      # Remove common offsets without moving small L1 coordinates away from zero.
+      pmin(pmax(0, bounds[1L, ]), bounds[2L, ])
+    }
     x <- sweep(x, 2L, origin, "-")
     scale <- max(abs(x))
     if (scale > 0) x <- x / scale
