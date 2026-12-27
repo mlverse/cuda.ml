@@ -76,8 +76,13 @@ cuda_ml_agglomerative_clustering <- function(
   metric <- agglomerative_clustering_match_metric(metric)
   connectivity <- match.arg(connectivity)
   x <- as.matrix(x)
-  if (metric == 2L && any(rowSums(x != 0) == 0)) {
-    stop("Cosine distance is undefined for zero vectors.", call. = FALSE)
+  if (metric == 2L) {
+    # Preserve directions while keeping single-precision norms in range.
+    scales <- apply(abs(x), 1L, max)
+    if (any(scales == 0)) {
+      stop("Cosine distance is undefined for zero vectors.", call. = FALSE)
+    }
+    x <- x / scales
   }
 
   # cuVS's dense linkage kernel only accepts L2. The neighbor graph supports

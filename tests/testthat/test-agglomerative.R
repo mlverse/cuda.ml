@@ -52,3 +52,19 @@ test_that("pairwise linkage uses the requested distance metric", {
     )
   }
 })
+
+test_that("cosine linkage is invariant to positive row scales", {
+  x <- rbind(c(1, 0), c(2, 0), c(0, 1), c(0, 2))
+  reference <- c(1L, 1L, 2L, 2L)
+  for (scales in list(1e20, 1e-25, c(1e20, 1e-25, 1e-25, 1e20))) {
+    fit <- cuda_ml_agglomerative_clustering(
+      x * scales,
+      n_clusters = 2L,
+      metric = "cosine"
+    )
+    expect_identical(
+      outer(fit$labels, fit$labels, "=="),
+      outer(reference, reference, "==")
+    )
+  }
+})
