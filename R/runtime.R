@@ -2048,7 +2048,7 @@ cuda_ml_nvforest_cpu_symbol <- function(name) {
   symbol
 }
 
-cuda_ml_probe_backend <- function(backend, metadata) {
+cuda_ml_probe_backend <- function(backend, metadata, require_load = TRUE) {
   # Unloading an R DLL can leave its CUDA dependencies resident. Run the
   # current validator in a fresh process without loading another copy of
   # cuda.ml, which can be a different version during development.
@@ -2057,7 +2057,8 @@ cuda_ml_probe_backend <- function(backend, metadata) {
     args = list(
       dll = backend,
       metadata = metadata,
-      symbols = .cuda_ml_state$native_symbols
+      symbols = .cuda_ml_state$native_symbols,
+      require_load = require_load
     ),
     user_profile = FALSE
   )
@@ -2108,14 +2109,21 @@ cuda_ml_load_nvforest_cpu_backend <- function(runtime_dir) {
 cuda_ml_backend_registration_valid <- function(
   dll,
   metadata = .cuda_ml_state$metadata,
-  symbols = .cuda_ml_state$native_symbols
+  symbols = .cuda_ml_state$native_symbols,
+  require_load = TRUE
 ) {
+  if (is.character(dll)) {
+    loadNamespace("Rcpp")
+    # Only CPU installation can replace a source build that fails to load.
+    # Audits and post-build checks need the original loader diagnostic.
+    dll <- tryCatch(
+      dyn.load(dll, local = FALSE, now = TRUE),
+      error = if (require_load) stop else function(e) NULL
+    )
+    if (is.null(dll)) return(FALSE)
+  }
   tryCatch(
     {
-      if (is.character(dll)) {
-        loadNamespace("Rcpp")
-        dll <- dyn.load(dll, local = FALSE, now = TRUE)
-      }
       registered <- getDLLRegisteredRoutines(dll)[[".Call"]]
       registered_manifest <- data.frame(
         symbol = names(registered),

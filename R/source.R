@@ -506,7 +506,7 @@ cuda_ml_source_backend_complete <- function(
     return(FALSE)
   }
   # Host libraries can disappear independently of the cached source build.
-  if (probe && !cuda_ml_probe_backend(backend, versions)) {
+  if (probe && !cuda_ml_probe_backend(backend, versions, require_load = FALSE)) {
     return(FALSE)
   }
   !audit || identical(

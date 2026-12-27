@@ -507,5 +507,12 @@ test_that("CPU installation checks the selected source build's dependencies", {
     Sys.getenv("LD_LIBRARY_PATH"),
     sep = ":"
   )
+  audit_error <- callr::r(
+    function() {
+      tryCatch(cuda.ml::cuda_ml_runtime_audit(), error = conditionMessage)
+    },
+    env = env
+  )
+  expect_match(audit_error, "libcuml.so", fixed = TRUE)
   expect_identical(callr::r(install, args = args, env = env), "download")
 })
