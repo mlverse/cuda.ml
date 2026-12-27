@@ -6,7 +6,6 @@ on:
       release_tag:
         description: GitHub release tag used by the backend lock
         required: true
-        default: cuda-ml-backend-0.4.2
 
 jobs:
   build:
@@ -18,8 +17,8 @@ jobs:
           - 4.2.3
           - 4.3.3
           - 4.4.3
-          - 4.5.2
-          - 4.6.1
+          - 4.5.3
+          - 4.6.2
 
     runs-on: ubuntu-latest
     permissions:
@@ -27,14 +26,14 @@ jobs:
     timeout-minutes: 180
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build R ${{ matrix.r }} backend
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
-          context: .
+          context: "."
           file: .github/docker/backend.Dockerfile
           target: export
           build-args: |
@@ -43,7 +42,7 @@ jobs:
             BACKEND_BASE_URL=https://github.com/${{ github.repository }}/releases/download/${{ inputs.release_tag }}
           outputs: type=local,dest=backend-output
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: backend-r-${{ matrix.r }}
           path: backend-output
@@ -57,13 +56,13 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: backend-r-*
           path: backend-assets
@@ -71,15 +70,14 @@ jobs:
 
       - name: Merge the package backend lock
         run: |
-          Rscript tools/merge-backend-lock.R inst/backends/linux-x86_64-glibc2.28.tsv backend-assets/full
-          Rscript tools/merge-backend-lock.R inst/nvforest-backends/linux-x86_64-glibc2.28-nvforest-cpu.tsv backend-assets/cpu
+          Rscript tools/stage-backend-lock.R backend-lock
+          Rscript tools/merge-backend-lock.R backend-lock/backends/linux-x86_64-glibc2.28.tsv backend-assets/full
+          Rscript tools/merge-backend-lock.R backend-lock/nvforest-backends/linux-x86_64-glibc2.28-nvforest-cpu.tsv backend-assets/cpu
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: backend-lock
-          path: |
-            inst/backends/linux-x86_64-glibc2.28.tsv
-            inst/nvforest-backends/linux-x86_64-glibc2.28-nvforest-cpu.tsv
+          path: backend-lock
           if-no-files-found: error
 
       - name: Create the draft release
@@ -90,8 +88,8 @@ jobs:
           gh release create "$RELEASE_TAG"
           backend-assets/full/*.tar.gz
           backend-assets/cpu/*.tar.gz
-          inst/backends/linux-x86_64-glibc2.28.tsv
-          inst/nvforest-backends/linux-x86_64-glibc2.28-nvforest-cpu.tsv
+          backend-lock/backends/linux-x86_64-glibc2.28.tsv
+          backend-lock/nvforest-backends/linux-x86_64-glibc2.28-nvforest-cpu.tsv
           --draft
           --generate-notes
           --target "$GITHUB_SHA"

@@ -11,3 +11,6 @@ inst/backend-src/Makevars
 inst/backend-src/*.o
 inst/backend-src/*.so
 inst/nvforest-cpu-src/.cmake-build*
+# Release builds stage the runtime and version metadata from the source lock.
+inst/cuda-ml-backend.dcf
+inst/runtime
