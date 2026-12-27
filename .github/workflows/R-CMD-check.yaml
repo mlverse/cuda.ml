@@ -144,6 +144,23 @@ jobs:
         run: |
           testthat::test_package("cuda.ml", reporter = "progress")
 
+      - uses: actions/checkout@v7
+
+      - name: Test the source build with the published CPU backend
+        shell: bash
+        run: |
+          # Use the installed 26.12 libraries instead of shipping the toolkit.
+          runtime_lib="$(Rscript -e 'cat(file.path(cuda.ml::cuda_ml_backend_info()[["runtime_path"]], "lib"))')"
+          test -f "$runtime_lib/libcuml.so"
+          export LD_LIBRARY_PATH="$runtime_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export R_LIBS=/tmp/cuda-ml-published-library
+          mkdir "$R_LIBS"
+          R CMD INSTALL --install-tests --library="$R_LIBS" .
+          export CUDA_ML_CACHE_DIR=/tmp/cuda-ml-source-cache
+          cp -a /opt/cuda.ml/source-cache "$CUDA_ML_CACHE_DIR"
+          unset CUDA_ML_TEST_BUILT_BACKENDS CUDA_ML_BACKEND_MIRROR
+          Rscript .github/test-source-backend.R
+
   # The image contains the functional R package but neither a CUDA toolkit nor
   # a prepared runtime cache. This job validates the complete managed runtime
   # on a host without a GPU.
@@ -245,7 +262,7 @@ jobs:
       # without a GPU or a system CUDA installation.
       - name: Compile an NVRTC kernel without a GPU
         run: |
-          runtime_lib="$(Rscript -e 'library(cuda.ml); cat(file.path(cuda_ml_backend_info()$runtime_path, "lib"))')"
+          runtime_lib="$(Rscript -e 'cat(file.path(cuda.ml::cuda_ml_backend_info()[["runtime_path"]], "lib"))')"
           test -d "$runtime_lib"
           LD_LIBRARY_PATH="$runtime_lib" /usr/local/bin/nvrtc-probe
 
@@ -288,7 +305,7 @@ jobs:
 
       - name: Check the CPU runtime footprint
         run: |
-          runtime_path="$(Rscript -e 'library(cuda.ml); cat(cuda_ml_backend_info()$nvforest_cpu_runtime_path)')"
+          runtime_path="$(Rscript -e 'cat(cuda.ml::cuda_ml_backend_info()[["nvforest_cpu_runtime_path"]])')"
           test -d "$runtime_path"
           test "$(du -sm "$runtime_path" | cut -f1)" -lt 8
           test ! -e /tmp/cuda-ml-nvforest-cpu-runtime/runtime-v3

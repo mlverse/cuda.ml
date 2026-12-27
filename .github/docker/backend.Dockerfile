@@ -146,6 +146,8 @@ RUN uv venv --python /usr/bin/python3 /opt/cuda.ml/python \
       scikit-learn
 
 COPY --from=test-build /opt/R/library /opt/R/library
+# The GPU job reuses this build with the checkout's published download locks.
+COPY --from=test-build /tmp/cuda-ml-source-cache /opt/cuda.ml/source-cache
 COPY --from=backend /out/full/*.tar.gz /opt/cuda.ml/backend/
 COPY --from=backend /out/cpu/*.tar.gz /opt/cuda.ml/backend/
 COPY --from=backend /usr/local/bin/nvrtc-probe /usr/local/bin/nvrtc-probe
