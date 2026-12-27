@@ -21,7 +21,7 @@ jobs:
       R_KEEP_PKG_SOURCE: yes
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -55,28 +55,29 @@ jobs:
     outputs:
       image: ghcr.io/${{ github.repository }}-ci:${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: "."
           file: .github/docker/backend.Dockerfile
           target: runtime
+          # The CI image installs its own archives from a local file mirror.
           build-args: |
-            R_VERSION=4.6.1
+            R_VERSION=4.6.2
             SOURCE_COMMIT=${{ github.sha }}
-            BACKEND_BASE_URL=https://github.com/${{ github.repository }}/releases/download/cuda-ml-backend-0.4.0
+            BACKEND_BASE_URL=https://example.invalid/local
           push: true
           tags: ghcr.io/${{ github.repository }}-ci:${{ github.sha }}
 
@@ -234,10 +235,10 @@ jobs:
           info <- cuda_ml_backend_info()
           stopifnot(
             info$runtime_installed,
-            identical(info$cuda_version, "13.2.2"),
-            identical(info$rapids_version, "26.06"),
-            identical(info$nvforest_version, "26.06.0"),
-            identical(info$treelite_version, "4.7.0")
+            identical(info$cuda_version, "13.4.3"),
+            identical(info$rapids_version, "26.12"),
+            identical(info$nvforest_version, "26.12.0"),
+            identical(info$treelite_version, "4.8.1")
           )
 
       # NVRTC is part of the managed cache. Compile PTX to prove it works

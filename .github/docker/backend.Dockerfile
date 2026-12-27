@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG MANYLINUX_IMAGE=quay.io/pypa/manylinux_2_28_x86_64@sha256:fdb9a9c223b215604dc7b6f7e8fff4b39bfea5fbaa7777a2e5544a60dfa437f8
+ARG MANYLINUX_IMAGE=quay.io/pypa/manylinux_2_28_x86_64@sha256:277f0f39fe27975b3e40beaab66f459089f574bd0429b84baa319052a9fada8a
 
 FROM ${MANYLINUX_IMAGE} AS base
 
@@ -26,8 +26,7 @@ RUN test -n "${SOURCE_COMMIT}" && test -n "${BACKEND_BASE_URL}"
 COPY DESCRIPTION /build/DESCRIPTION
 COPY R/RcppExports.R /build/R/RcppExports.R
 COPY inst/artifacts/ /build/inst/artifacts/
-COPY inst/runtime/ /build/inst/runtime/
-COPY inst/cuda-ml-backend.dcf inst/native-symbols.txt /build/inst/
+COPY inst/native-symbols.txt /build/inst/
 COPY inst/build-tools/ /build/inst/build-tools/
 COPY tools/config.R /build/tools/config.R
 COPY tools/config/ /build/tools/config/
@@ -37,17 +36,19 @@ WORKDIR /build
 ENV CUDA_ML_BUILD_MODE=managed
 ENV CUML_BOOTSTRAP_CACHE=/opt/cuda.ml
 ENV CMAKE_BUILD_PARALLEL_LEVEL=2
+ENV CUDA_ML_PREFIX=/opt/cuda.ml/prefix
 
 RUN Rscript -e \
     "install.packages(c('Rcpp', 'digest'), repos = 'https://cloud.r-project.org')"
-RUN Rscript tools/config.R configure
-RUN /opt/cuda.ml/managed-build/cuda-13.2.2-rapids-26.6.0/cmake/bin/cmake \
+RUN Rscript tools/config.R configure \
+    && ln -s "$(Rscript -e \
+      "cuml_artifact_root <- function() '/build/inst/artifacts'; source('inst/build-tools/artifacts.R'); source('inst/build-tools/bootstrap.R'); cat(cuml_managed_bootstrap_prefix())")" "${CUDA_ML_PREFIX}"
+RUN "${CUDA_ML_PREFIX}/cmake/bin/cmake" \
       --build inst/backend-src/.cmake-build \
       --target cuda.ml \
       --parallel 2
 COPY inst/nvforest-cpu-src/ /build/inst/nvforest-cpu-src/
-RUN CUDA_ML_PREFIX=/opt/cuda.ml/managed-build/cuda-13.2.2-rapids-26.6.0 \
-    && R_INCLUDE_DIR="$(Rscript -e 'cat(R.home("include"))')" \
+RUN R_INCLUDE_DIR="$(Rscript -e 'cat(R.home("include"))')" \
     && RCPP_INCLUDE_DIR="$(Rscript -e 'cat(system.file("include", package = "Rcpp"))')" \
     && "${CUDA_ML_PREFIX}/cmake/bin/cmake" \
       -S inst/nvforest-cpu-src \
@@ -73,8 +74,8 @@ COPY inst/third-party/ /build/inst/third-party/
 COPY inst/nvforest-native-symbols.txt /build/inst/
 COPY tools/audit-backend.R tools/audit-nvforest-cpu-backend.R tools/package-backend.R tools/package-nvforest-cpu-backend.R tools/nvrtc-probe.c /build/tools/
 
-RUN CUDA_ML_PREFIX="$(Rscript -e \
-      "cuml_artifact_root <- function() '/build/inst/artifacts'; source('inst/build-tools/artifacts.R'); source('inst/build-tools/bootstrap.R'); cat(cuml_managed_bootstrap_prefix())")" \
+COPY tools/stage-backend-lock.R /build/tools/
+RUN Rscript tools/stage-backend-lock.R inst \
     && LD_LIBRARY_PATH="${CUDA_ML_PREFIX}/lib" \
       Rscript tools/audit-backend.R \
         inst/backend-src/.cmake-build/cuda.ml.so \
@@ -135,7 +136,7 @@ RUN --network=none \
 
 RUN CUDA_ML_CACHE_DIR=/tmp/cuda-ml-source-cache \
       Rscript -e \
-        "library(cuda.ml); info <- cuda_ml_backend_info(); stopifnot(identical(info\$backend, 'source'), identical(info\$build_mode, 'local'), info\$backend_available, info\$runtime_installed, !info\$backend_loaded, identical(info\$architectures, '75-real')); cuda_ml_runtime_audit()"
+        "library(cuda.ml); info <- cuda_ml_backend_info(); stopifnot(identical(info\$backend, 'source'), identical(info\$build_mode, 'local'), info\$backend_available, info\$runtime_installed, !info\$backend_loaded, identical(info\$architectures, '75-real'), identical(info\$cuda_version, '13.4.3'), identical(info\$rapids_version, '26.12'), identical(info\$nvforest_version, '26.12.0'), identical(info\$treelite_version, '4.8.1')); cuda_ml_runtime_audit()"
 
 FROM base AS runtime
 
@@ -150,6 +151,7 @@ COPY --from=backend /out/cpu/*.tar.gz /opt/cuda.ml/backend/
 COPY --from=backend /usr/local/bin/nvrtc-probe /usr/local/bin/nvrtc-probe
 
 ENV CUDA_ML_BACKEND_MIRROR=file:///opt/cuda.ml/backend
+ENV CUDA_ML_TEST_BUILT_BACKENDS=true
 ENV RETICULATE_PYTHON=/opt/cuda.ml/python/bin/python
 
 RUN Rscript -e \

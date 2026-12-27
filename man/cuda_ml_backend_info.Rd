@@ -18,6 +18,9 @@ modify the cache, access the network, inspect an NVIDIA GPU or driver, or
 load native code.
 }
 \details{
+Once a backend is loaded, its selection and library versions stay fixed
+in that R session, even if another session changes the shared cache.
+
 Use \code{cuda_ml_runtime_audit()} when an explicit deep integrity check is
 needed. The audit recomputes recorded hashes, validates native registration,
 and, for the complete downloaded backend, validates the managed-runtime

@@ -29,6 +29,7 @@ Depends:
     R (>= 4.1)
 Imports:
     bundle,
+    callr,
     digest,
     ellipsis,
     filelock,
@@ -37,7 +38,6 @@ Imports:
     Rcpp (>= 1.0.6),
     rlang (>= 0.3.0)
 Suggests:
-    callr,
     glmnet,
     knitr,
     MASS,
@@ -59,4 +59,4 @@ SystemRequirements: Native operations require Linux x86_64 with glibc 2.28 or
     or newer.
 NeedsCompilation: no
 Config/roxygen2/markdown: TRUE
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.2

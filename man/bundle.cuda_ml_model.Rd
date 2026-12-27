@@ -31,6 +31,11 @@ Prepare the backend in the target process with \code{cuda_ml_install()} for
 GPU operation or \code{cuda_ml_install(device = "cpu")} for CPU-only
 nvForest inference.
 
+Forest states require a matching Treelite version. PCA, SVM, and UMAP
+states require a matching RAPIDS version. Check the selected versions with
+\code{\link{cuda_ml_backend_info}()} before moving a model between a
+source build and a prebuilt backend.
+
 Random-forest and nvForest states contain device-neutral Treelite model
 bytes. They retain prediction precision, class labels, preprocessing, and
 model semantics, but not the inference device, device identifier, tree

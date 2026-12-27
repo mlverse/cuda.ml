@@ -33,7 +33,7 @@ For CPU-only nvForest inference, call
 backend that is roughly 1 MiB to download and 3 MiB when installed. It
 does not install cuML or the complete managed CUDA and RAPIDS runtime and
 requires neither an NVIDIA GPU nor an NVIDIA driver. It contains no CUDA
-runtime libraries. Treelite 4.7.0 is linked statically into both backends.
+runtime libraries. Both prebuilt backends link Treelite 4.7.0 statically.
 
 Random forests trained on a GPU by \code{\link{cuda_ml_rand_forest}()} can
 be persisted with \code{\link{cuda_ml_serialize}()} and restored for CPU
@@ -48,7 +48,8 @@ installation instruction until their corresponding backend is installed. Set
 
 To compile cuda.ml itself on the host without a prebuilt cuda.ml backend,
 call \code{cuda_ml_install(source = TRUE)}. The default managed source build
-downloads the locked CUDA, RAPIDS, CMake, Ninja, and Treelite build inputs.
+uses CUDA 13.4.3, RAPIDS 26.12, nvForest 26.12.0, and Treelite 4.8.1.
+It downloads the locked build inputs, including CMake and Ninja.
 It detects CUDA-visible GPU architectures when available and otherwise uses
 the package's portable architecture list. Only Linux x86_64 with glibc 2.28
 or newer and GNU C++ 14 or newer are required on the host. Use

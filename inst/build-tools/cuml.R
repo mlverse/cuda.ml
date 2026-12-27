@@ -1,23 +1,26 @@
-check_libcuml_path <- function(path) {
-  cuml_headers_dir <- file.path(path, "include", "cuml")
-  cuml_lib <- file.path(path, "lib", "libcuml.so")
-  dir.exists(cuml_headers_dir) && file.exists(cuml_lib)
-}
-
 check_functional_prefix <- function(path) {
   required <- file.path(
     path,
     c(
+      "include/cuml/version_config.hpp",
       "include/nvforest/forest_model.hpp",
       "include/nvforest/treelite_importer.hpp",
+      "include/nvforest/version_config.hpp",
+      "include/raft/core/handle.hpp",
+      "include/rmm/cuda_stream.hpp",
+      "include/treelite/c_api.h",
       "include/treelite/tree.h",
       "include/treelite/version.h",
-      "lib/libnvforest++.so",
+      "lib/libcuml.so",
+      "lib/libcuvs.so",
+      "lib/libkvikio.so",
+      "lib/libnvforest.so",
+      "lib/librapids_logger.so",
+      "lib/librmm.so",
       "lib/libtreelite_static.a"
     )
   )
-  check_libcuml_path(path) &&
-    all(file.exists(required)) &&
+  all(file.exists(required)) &&
     identical(cuml_version_from_prefix(path), cuml_managed_rapids_version()) &&
     identical(
       nvforest_version_from_prefix(path),
@@ -30,27 +33,9 @@ check_functional_prefix <- function(path) {
 }
 
 cuml_version_from_prefix <- function(path) {
-  version_header <- file.path(path, "include", "cuml", "version_config.hpp")
-  if (!file.exists(version_header)) {
-    return(NA_character_)
-  }
-
-  lines <- readLines(version_header, warn = FALSE)
-  read_component <- function(component) {
-    pattern <- paste0(
-      "^#define[[:space:]]+CUML_VERSION_",
-      component,
-      "[[:space:]]+"
-    )
-    line <- grep(pattern, lines, value = TRUE)
-    if (length(line) != 1L) {
-      return(NA_integer_)
-    }
-    as.integer(sub(pattern, "", line))
-  }
-
-  major <- read_component("MAJOR")
-  minor <- read_component("MINOR")
+  header <- file.path(path, "include", "cuml", "version_config.hpp")
+  major <- header_define_integer(header, "CUML_VERSION_MAJOR")
+  minor <- header_define_integer(header, "CUML_VERSION_MINOR")
   if (is.na(major) || is.na(minor)) {
     return(NA_character_)
   }

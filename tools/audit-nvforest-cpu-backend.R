@@ -21,14 +21,15 @@ stopifnot(
   !nzchar(Sys.readlink(license_path))
 )
 license_lines <- readLines(license_path, warn = FALSE)
+metadata <- read.dcf("inst/cuda-ml-backend.dcf")[1L, , drop = TRUE]
 required_license_sections <- c(
   "cuda.ml",
   "cuda.ml dependency provenance",
-  "Treelite 4.7.0",
+  paste("Treelite", metadata[["Treelite"]]),
   "RapidJSON ab1842a2dae061284c0a62dca1cc6d5e7e37e346",
   "nlohmann/json 3.11.3",
   "mdspan 0.6.0",
-  "nvForest 26.06.0"
+  paste("nvForest", metadata[["nvForest"]])
 )
 stopifnot(all(required_license_sections %in% license_lines))
 
@@ -118,7 +119,6 @@ version_symbol <- getNativeSymbolInfo(
   withRegistrationInfo = TRUE
 )
 versions <- do.call(.Call, list(version_symbol))
-metadata <- read.dcf("inst/cuda-ml-backend.dcf")[1L, , drop = TRUE]
 stopifnot(
   identical(names(versions), c("nvforest", "treelite")),
   identical(

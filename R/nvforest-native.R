@@ -16,7 +16,10 @@ nvforest_cpu_call <- function(symbol, ...) {
 
 nvforest_use_slim_cpu_backend <- function() {
   info <- cuda_ml_backend_info()
-  info$nvforest_cpu_runtime_installed || !info$runtime_installed
+  # A source build can use a different Treelite checkpoint format. Keep
+  # both devices on the selected build so model provenance stays accurate.
+  info$backend == "download" &&
+    (info$nvforest_cpu_runtime_installed || !info$runtime_installed)
 }
 
 nvforest_native_load_model <- function(

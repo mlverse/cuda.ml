@@ -24,7 +24,6 @@ cuml_artifact_metadata <- function(
     "CUDA",
     "CUDA-Toolkit",
     "CUDA-Component",
-    "CUDA-CCCL",
     "RAPIDS",
     "RAPIDS-Package",
     "nvForest",
@@ -33,13 +32,11 @@ cuml_artifact_metadata <- function(
     "Ninja",
     "Platform",
     "Minimum-Driver",
-    "Architectures",
-    "NVRTC-Needed-Old",
-    "NVRTC-Needed-New"
+    "Architectures"
   )
   stopifnot(
     identical(names(metadata), required),
-    identical(unname(metadata[["Schema"]]), "1"),
+    identical(unname(metadata[["Schema"]]), "2"),
     identical(unname(metadata[["Platform"]]), platform)
   )
   metadata
@@ -92,7 +89,14 @@ cuml_artifact_lock <- function(
     value
   }
   stopifnot(
-    identical(version("libcuml"), unname(metadata[["RAPIDS-Package"]])),
+    all(
+      vapply(
+        c("libcuml", "libcuvs", "libkvikio", "libraft", "librmm"),
+        version,
+        character(1)
+      ) ==
+        metadata[["RAPIDS-Package"]]
+    ),
     identical(
       package_version(version("libnvforest")),
       package_version(unname(metadata[["nvForest"]]))
@@ -106,7 +110,6 @@ cuml_artifact_lock <- function(
     ),
     identical(version("nlohmann-json-source"), "3.11.3"),
     identical(version("mdspan-source"), "0.6.0"),
-    identical(version("cccl"), unname(metadata[["CUDA-CCCL"]])),
     identical(version("nvcc"), unname(metadata[["CUDA-Component"]])),
     identical(version("nvrtc"), unname(metadata[["CUDA-Component"]])),
     identical(version("cudart"), unname(metadata[["CUDA-Component"]]))
@@ -114,55 +117,9 @@ cuml_artifact_lock <- function(
   artifacts
 }
 
-cuml_generate_runtime_lock <- function() {
-  artifacts <- cuml_artifact_lock()
-  runtime <- artifacts[nzchar(artifacts$runtime_extract_regex), , drop = FALSE]
-  runtime <- runtime[c(
-    "component",
-    "package",
-    "version",
-    "filename",
-    "url",
-    "sha256",
-    "size",
-    "runtime_extract_regex"
-  )]
-  names(runtime)[[8L]] <- "extract_regex"
-
-  path <- file.path(
-    pkg_root(),
-    "inst",
-    "runtime",
-    paste0(cuml_managed_platform(), ".tsv")
-  )
-  utils::write.table(
-    runtime,
-    file = path,
-    sep = "\t",
-    quote = FALSE,
-    row.names = FALSE
-  )
-  writeLines(
-    c(
-      "Schema: 2",
-      paste0("CUDA: ", cuml_managed_cuda_version()),
-      paste0("CUDA-Toolkit: ", cuml_managed_cuda_toolkit_version()),
-      paste0("RAPIDS: ", cuml_managed_rapids_version()),
-      paste0("nvForest: ", cuml_managed_nvforest_version()),
-      paste0("Platform: ", cuml_managed_platform()),
-      paste0("Minimum-Driver: ", cuml_managed_minimum_driver()),
-      paste0(
-        "NVRTC-Needed-Old: ",
-        unname(cuml_artifact_metadata()[["NVRTC-Needed-Old"]])
-      ),
-      paste0(
-        "NVRTC-Needed-New: ",
-        unname(cuml_artifact_metadata()[["NVRTC-Needed-New"]])
-      )
-    ),
-    file.path(pkg_root(), "inst", "runtime", "runtime.dcf")
-  )
-  invisible(path)
+cuml_backend_versions <- function() {
+  lock <- cuml_artifact_metadata()
+  c(CUDA = lock[["CUDA-Toolkit"]], lock[c("RAPIDS", "nvForest", "Treelite")])
 }
 
 cuml_artifact_cache_dir <- function() {

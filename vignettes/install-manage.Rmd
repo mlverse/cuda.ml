@@ -166,19 +166,26 @@ Prepare the required backend again after cleaning.
 
 ## Build the complete backend from source
 
-Source installation builds the complete GPU-capable backend, not the CPU-only
-backend. The managed path downloads and verifies the pinned CUDA 13.2.2 and
-RAPIDS 26.06 development artifacts, CMake, and Ninja, then builds Treelite 4.7.0
-statically:
+The prebuilt and source options currently use different library versions.
+
+| Installation | CUDA Toolkit | RAPIDS | nvForest | Treelite |
+|---|---|---|---|---|
+| `cuda_ml_install()` | 13.2.2 | 26.06 | 26.06.0 | 4.7.0 |
+| `cuda_ml_install(device = "cpu")` | None | None | 26.06.0 | 4.7.0 |
+| `cuda_ml_install(source = TRUE)` | 13.4.3 | 26.12 | 26.12.0 | 4.8.1 |
+
+The managed source build downloads and verifies the pinned development
+artifacts, CMake, and Ninja. It builds Treelite statically and compiles the
+complete backend.
 
 ```{r source-managed}
 cuda_ml_install(source = TRUE)
 ```
 
-This path requires GNU C++ 14 or newer. It does not require Python, Conda,
-Docker, a system CUDA Toolkit, a system RAPIDS installation, or a GPU. Set
-`CUDA_ML_CXX` to select a compiler; otherwise cuda.ml tries `g++-14` and then
-`g++`.
+This path requires GNU C++ 14 or newer with C++20 support. It does not require
+Python, Conda, Docker, a system CUDA Toolkit, a system RAPIDS installation, or a
+GPU. Set `CUDA_ML_CXX` to select a compiler. By default, cuda.ml looks for
+`g++-14` and then `g++`.
 
 By default, the build compiles real targets for the distinct CUDA-visible
 compute capabilities reported by `nvidia-smi`. It honors
@@ -203,14 +210,20 @@ A native-target build usually takes less time and space, but the result supports
 only those architectures. Restart R before changing backend selection or source
 inputs after native code has been loaded.
 
+The source backend handles both CPU and GPU inference while it is selected,
+even if the separate CPU backend is installed. This keeps forest checkpoints
+on one Treelite version. To switch back to the prebuilt backend, start a fresh
+R session and run `cuda_ml_install()`. Check the selected versions with
+`cuda_ml_backend_info()` before [moving a model](model-persistence.html).
+
 ### Use host dependencies
 
 The host path makes no downloads and requires every build input explicitly:
 
 ```{r source-host}
 Sys.setenv(
-  CUDA_HOME = "/usr/local/cuda-13.2",
-  CUML_PREFIX = "/opt/rapids-26.06",
+  CUDA_HOME = "/usr/local/cuda-13.4",
+  CUML_PREFIX = "/opt/rapids-26.12",
   CUML_CUDA_ARCHITECTURES = "86-real",
   CUDA_ML_CXX = "/usr/bin/g++-14"
 )
@@ -218,11 +231,12 @@ Sys.setenv(
 cuda_ml_install(source = TRUE, dependencies = "host")
 ```
 
-This path requires CUDA Toolkit 13.2.2 in `CUDA_HOME`; cuML and nvForest 26.06,
-Treelite 4.7.0 headers, and `lib/libtreelite_static.a` in `CUML_PREFIX`; GNU C++
-14 or newer; and CMake 3.21.1 or newer. The CUDA and RAPIDS prefixes must remain
-available because the backend links to their shared libraries. Treelite is
-linked statically.
+Use CUDA Toolkit 13.4.3 (nvcc 13.4.92) in `CUDA_HOME`. The `CUML_PREFIX`
+directory must contain RAPIDS 26.12 (cuML, cuVS, KvikIO, RAFT, RMM, and
+nvForest), the matching CCCL headers, Treelite 4.8.1 headers, and
+`lib/libtreelite_static.a`. Use GNU C++ 14 or newer and CMake 3.21.1 or newer.
+The CUDA and RAPIDS prefixes must remain available because the backend links
+to their shared libraries.
 
 ## Troubleshooting
 

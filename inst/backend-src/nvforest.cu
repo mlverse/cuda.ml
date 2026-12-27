@@ -10,27 +10,18 @@
 
 #ifdef CUDA_ML_NVFOREST_GPU_WRAPPER
 #include "cuda_utils.h"
-#include "handle_utils.h"
 #include "stream_allocator.h"
 #endif
 
+#include <Rcpp.h>
 #include <treelite/c_api.h>
 #include <treelite/enum/task_type.h>
 #include <treelite/tree.h>
-#include <treelite/version.h>
-#include <nvforest/detail/raft_proto/buffer.hpp>
 #include <nvforest/forest_model.hpp>
 #include <nvforest/infer_kind.hpp>
 #include <nvforest/postproc_ops.hpp>
 #include <nvforest/tree_layout.hpp>
 #include <nvforest/treelite_importer.hpp>
-#include <nvforest/version_config.hpp>
-
-#ifdef CUDA_ML_NVFOREST_GPU_WRAPPER
-#include <cuml/version_config.hpp>
-#endif
-
-#include <Rcpp.h>
 
 #include <algorithm>
 #include <cctype>
@@ -46,15 +37,6 @@
 
 namespace cuml4r {
 namespace {
-
-#ifdef CUDA_ML_NVFOREST_GPU_WRAPPER
-static_assert(CUML_VERSION_MAJOR == 26 && CUML_VERSION_MINOR == 6 &&
-              CUML_VERSION_PATCH == 0);
-#endif
-static_assert(NVForest_VERSION_MAJOR == 26 && NVForest_VERSION_MINOR == 6 &&
-              NVForest_VERSION_PATCH == 0);
-static_assert(TREELITE_VER_MAJOR == 4 && TREELITE_VER_MINOR == 7 &&
-              TREELITE_VER_PATCH == 0);
 
 enum class ModelType : int {
   XGBOOST_UBJSON = 0,
@@ -111,6 +93,30 @@ class ScopedCudaDevice {
   bool changed_ = false;
 };
 #endif
+
+// CPU inference in the full backend must also work without a CUDA driver.
+struct ForestStream {
+  ::nvforest::cuda_stream stream{};
+#ifdef CUDA_ML_NVFOREST_GPU_WRAPPER
+  std::optional<ScopedCudaDevice> device;
+
+  explicit ForestStream(int const device_id) {
+    if (device_id >= 0) {
+      device.emplace(device_id);
+      stream = stream_allocator::getOrCreateStream();
+    }
+  }
+
+  void sync() const {
+    if (device) {
+      CUDA_RT_CALL(cudaStreamSynchronize(stream));
+    }
+  }
+#else
+  explicit ForestStream(int) {}
+  void sync() const {}
+#endif
+};
 
 bool is_power_of_two(int const value) {
   return value > 0 && (value & (value - 1)) == 0;
@@ -301,31 +307,16 @@ int resolve_align_bytes(NvForestOptions const& options) {
 
 class NvForestModel {
  public:
-#ifdef CUDA_ML_NVFOREST_GPU_WRAPPER
-  NvForestModel(std::unique_ptr<raft::handle_t> handle,
-                ::nvforest::forest_model forest,
-                std::vector<std::uint8_t> serialized, ModelMetadata metadata,
-                NvForestOptions options, int const resolved_device_id,
-                bool const averaged_vector_leaf_probabilities)
-    : handle_(std::move(handle)),
-      forest_(std::move(forest)),
-      serialized_(std::move(serialized)),
-      metadata_(std::move(metadata)),
-      options_(options),
-      resolved_device_id_(resolved_device_id),
-      averaged_vector_leaf_probabilities_(averaged_vector_leaf_probabilities) {}
-#else
   NvForestModel(::nvforest::forest_model forest,
                 std::vector<std::uint8_t> serialized, ModelMetadata metadata,
-                NvForestOptions options,
+                NvForestOptions options, int const resolved_device_id,
                 bool const averaged_vector_leaf_probabilities)
     : forest_(std::move(forest)),
       serialized_(std::move(serialized)),
       metadata_(std::move(metadata)),
       options_(options),
-      resolved_device_id_(-1),
+      resolved_device_id_(resolved_device_id),
       averaged_vector_leaf_probabilities_(averaged_vector_leaf_probabilities) {}
-#endif
 
   static std::unique_ptr<NvForestModel> create(
     TreeliteHandle const& treelite, NvForestOptions const& options,
@@ -340,47 +331,19 @@ class NvForestModel {
         "contract.");
     }
     auto serialized = serialize_treelite(treelite);
-#ifdef CUDA_ML_NVFOREST_GPU_WRAPPER
     auto const device_id = resolve_device_id(options);
-    auto const device_type = options.device == NvForestDevice::GPU
-                               ? raft_proto::device_type::gpu
-                               : raft_proto::device_type::cpu;
-    auto handle = std::unique_ptr<raft::handle_t>();
-    auto stream = raft_proto::cuda_stream{};
-    auto device_guard = std::unique_ptr<ScopedCudaDevice>();
-
-    if (options.device == NvForestDevice::GPU) {
-      device_guard = std::make_unique<ScopedCudaDevice>(device_id);
-      auto const stream_view = stream_allocator::getOrCreateStream();
-      handle = std::make_unique<raft::handle_t>();
-      handle_utils::initializeHandle(*handle, stream_view.value());
-      stream = stream_view.value();
-    }
-
+    auto const gpu = options.device == NvForestDevice::GPU;
+    ForestStream const execution(device_id);
     auto forest = ::nvforest::import_from_treelite_handle(
       treelite.get(), as_nvforest_layout(options.layout),
       static_cast<::nvforest::index_type>(resolve_align_bytes(options)),
-      as_nvforest_precision(options.precision), device_type,
-      options.device == NvForestDevice::GPU ? device_id : 0, stream);
-
-    if (handle != nullptr) {
-      handle->sync_stream();
-    }
-
+      as_nvforest_precision(options.precision),
+      gpu ? ::nvforest::device_type::gpu : ::nvforest::device_type::cpu,
+      gpu ? device_id : 0, execution.stream);
+    execution.sync();
     return std::make_unique<NvForestModel>(
-      std::move(handle), std::move(forest), std::move(serialized), metadata,
-      options, device_id, averaged_vector_leaf_probabilities);
-#else
-    auto forest = ::nvforest::import_from_treelite_handle(
-      treelite.get(), as_nvforest_layout(options.layout),
-      static_cast<::nvforest::index_type>(resolve_align_bytes(options)),
-      as_nvforest_precision(options.precision), raft_proto::device_type::cpu, 0,
-      raft_proto::cuda_stream{});
-
-    return std::make_unique<NvForestModel>(
-      std::move(forest), std::move(serialized), metadata, options,
+      std::move(forest), std::move(serialized), metadata, options, device_id,
       averaged_vector_leaf_probabilities);
-#endif
   }
 
   bool is_classifier() const {
@@ -388,59 +351,24 @@ class NvForestModel {
            metadata_.task_type == treelite::TaskType::kMultiClf;
   }
 
-  std::size_t output_count(::nvforest::infer_kind const kind) {
-    if (kind == ::nvforest::infer_kind::leaf_id) {
-      return forest_.num_trees();
-    }
-    if (kind == ::nvforest::infer_kind::per_tree) {
-      return forest_.num_trees() *
-             (forest_.has_vector_leaves() ? forest_.num_outputs() : 1);
-    }
-    return forest_.num_outputs();
-  }
-
   template <typename T>
   std::vector<T> infer(Rcpp::NumericMatrix const& input,
                        ::nvforest::infer_kind const kind,
                        int const chunk_size) {
     auto const matrix = Matrix<T>(input, /*transpose=*/false);
-    auto const output_size = matrix.numRows * output_count(kind);
     auto const effective_chunk_size =
       chunk_size == 0 ? options_.default_chunk_size : chunk_size;
     validate_chunk_size(effective_chunk_size);
 
-    if (options_.device == NvForestDevice::CPU) {
-      auto const device_index = forest_.device_index();
-      auto input_buffer = raft_proto::buffer<T>(
-        const_cast<T*>(matrix.values.data()), matrix.values.size(),
-        raft_proto::device_type::cpu, device_index);
-      auto output = std::vector<T>(output_size);
-      auto output_buffer =
-        raft_proto::buffer<T>(output.data(), output.size(),
-                              raft_proto::device_type::cpu, device_index);
-      forest_.predict(output_buffer, input_buffer, raft_proto::cuda_stream{},
-                      kind, as_chunk_size(effective_chunk_size));
-      return output;
-    }
-
-#ifdef CUDA_ML_NVFOREST_GPU_WRAPPER
-    ScopedCudaDevice const device_guard(resolved_device_id_);
-    auto const stream = handle_->get_stream();
-    auto input_buffer = raft_proto::buffer<T>(
-      matrix.values.cbegin(), matrix.values.cend(),
-      raft_proto::device_type::gpu, resolved_device_id_, stream);
-    auto output_buffer = raft_proto::buffer<T>(
-      output_size, raft_proto::device_type::gpu, resolved_device_id_, stream);
-    forest_.predict(output_buffer, input_buffer, stream, kind,
-                    as_chunk_size(effective_chunk_size));
-    auto host_output = raft_proto::buffer<T>(
-      output_buffer, raft_proto::device_type::cpu, 0, stream);
-    CUDA_RT_CALL(cudaStreamSynchronize(stream));
-    return std::vector<T>(host_output.data(),
-                          host_output.data() + host_output.size());
-#else
-    Rcpp::stop("This nvForest backend supports CPU inference only.");
-#endif
+    // nvForest stages host input and output on the model's device.
+    std::vector<T> output(matrix.numRows * forest_.num_outputs(kind));
+    ForestStream const execution(resolved_device_id_);
+    forest_.predict(execution.stream, output.data(),
+                    const_cast<T*>(matrix.values.data()), matrix.numRows,
+                    ::nvforest::device_type::cpu, ::nvforest::device_type::cpu,
+                    kind, as_chunk_size(effective_chunk_size));
+    execution.sync();
+    return output;
   }
 
   void validate_input(Rcpp::NumericMatrix const& input) {
@@ -486,10 +414,6 @@ class NvForestModel {
     }
   }
 
-#ifdef CUDA_ML_NVFOREST_GPU_WRAPPER
-  // This member must be declared before forest_ so it is destroyed after it.
-  std::unique_ptr<raft::handle_t> handle_;
-#endif
   ::nvforest::forest_model forest_;
   std::vector<std::uint8_t> serialized_;
   ModelMetadata metadata_;
@@ -540,7 +464,7 @@ template <typename T>
 SEXP default_predictions(NvForestModel& model, std::vector<T> const& values,
                          int const n_rows, double const threshold) {
   auto const n_outputs =
-    model.output_count(::nvforest::infer_kind::default_kind);
+    model.forest_.num_outputs(::nvforest::infer_kind::default_kind);
   if (!model.is_classifier()) {
     if (n_outputs != 1) {
       Rcpp::stop("Only single-output nvForest regression is supported.");
@@ -574,7 +498,7 @@ Rcpp::NumericMatrix probability_predictions(NvForestModel& model,
                                             std::vector<T> const& values,
                                             int const n_rows) {
   auto const n_outputs =
-    model.output_count(::nvforest::infer_kind::default_kind);
+    model.forest_.num_outputs(::nvforest::infer_kind::default_kind);
   auto const n_classes = model.metadata_.num_classes;
   if (n_outputs == static_cast<std::size_t>(n_classes)) {
     return numeric_matrix(values, n_rows, n_classes);
@@ -628,7 +552,7 @@ SEXP predict_impl(NvForestModel& model, Rcpp::NumericMatrix const& input,
     kind = ::nvforest::infer_kind::per_tree;
   }
 
-  auto const n_outputs = static_cast<int>(model.output_count(kind));
+  auto const n_outputs = static_cast<int>(model.forest_.num_outputs(kind));
   if (model.forest_.is_double_precision()) {
     auto const values = model.infer<double>(input, kind, chunk_size);
     switch (prediction_type) {

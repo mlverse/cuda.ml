@@ -20,20 +20,20 @@ Rcpp::NumericVector lm_predict(Rcpp::NumericMatrix const& input,
   auto const n_rows = m.numCols;
   auto const n_cols = m.numRows;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // GLM input
   auto const& h_input = m.values;
   thrust::device_vector<double> d_input(h_input.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) = async_copy(
-    stream_view.value(), h_input.cbegin(), h_input.cend(), d_input.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) =
+    async_copy(stream, h_input.cbegin(), h_input.cend(), d_input.begin());
   // GLM coefficients & intercept
   auto const h_coef = Rcpp::as<pinned_host_vector<double>>(coef);
   thrust::device_vector<double> d_coef(h_coef.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(coef_h2d) = async_copy(
-    stream_view.value(), h_coef.cbegin(), h_coef.cend(), d_coef.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(coef_h2d) =
+    async_copy(stream, h_coef.cbegin(), h_coef.cend(), d_coef.begin());
 
   // GLM output
   thrust::device_vector<double> d_preds(n_rows);
@@ -41,13 +41,13 @@ Rcpp::NumericVector lm_predict(Rcpp::NumericMatrix const& input,
                        /*coef=*/d_coef.data().get(), intercept,
                        /*preds=*/d_preds.data().get());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<double> h_preds(n_rows);
-  auto CUML4R_ANONYMOUS_VARIABLE(preds_d2h) = async_copy(
-    stream_view.value(), d_preds.cbegin(), d_preds.cend(), h_preds.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(preds_d2h) =
+    async_copy(stream, d_preds.cbegin(), d_preds.cend(), h_preds.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   return Rcpp::NumericVector(h_preds.begin(), h_preds.end());
 }

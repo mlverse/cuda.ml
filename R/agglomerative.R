@@ -14,19 +14,22 @@ agglomerative_clustering_match_metric <- function(
 #' @template model-with-numeric-input
 #' @param n_clusters The number of clusters to find. Default: 2L.
 #' @param metric Metric used for linkage computation. Must be one of
-#'   \{"euclidean", "l1", "l2", "manhattan", "cosine"\}. If connectivity is
-#'   "knn" then only "euclidean" is accepted. Default: "euclidean".
+#'   \{"euclidean", "l1", "l2", "manhattan", "cosine"\}. With "knn"
+#'   connectivity, use "euclidean" or its alias "l2". The backend uses
+#'   Euclidean distances to join disconnected components. Default: "euclidean".
 #' @param connectivity The type of connectivity matrix to compute. Must be one
 #'   of \{"pairwise", "knn"\}. Default: "pairwise".
 #'     - 'pairwise' will compute the entire fully-connected graph of pairwise
-#'        distances between each set of points. This is the fastest to compute
-#'        and can be very fast for smaller datasets but requires O(n^2) space.
+#'        distances between each set of points. This requires O(n^2) space.
+#'        For Manhattan and cosine distances, cuda.ml builds the complete
+#'        graph by requesting every neighbor.
 #'     - 'knn' will sparsify the fully-connected connectivity matrix to save
 #'       memory and enable much larger inputs. "n_neighbors" will control the
 #'       amount of memory used and the graph will be connected automatically in
 #'       the event "n_neighbors" was not large enough to connect it.
-#' @param n_neighbors The number of neighbors to compute when
-#'   \code{connectivity} is "knn". Default: 15L.
+#' @param n_neighbors The offset added to \code{floor(log2(nrow(x)))} to
+#'   determine the number of neighbors when \code{connectivity} is "knn".
+#'   The count is capped at the number of rows. Default: 15L.
 #'
 #' @return A clustering object with the following attributes:
 #'   "n_clusters": The number of clusters found by the algorithm.
@@ -71,9 +74,17 @@ cuda_ml_agglomerative_clustering <- function(
 ) {
   metric <- agglomerative_clustering_match_metric(metric)
   connectivity <- match.arg(connectivity)
+  x <- as.matrix(x)
+
+  # cuVS's dense linkage kernel only accepts L2. The neighbor graph supports
+  # the other metrics and caps k at n, so an offset of n gives every edge.
+  if (connectivity == "pairwise" && metric != 1L) {
+    connectivity <- "knn"
+    n_neighbors <- nrow(x)
+  }
 
   .agglomerative_clustering(
-    x = as.matrix(x),
+    x = x,
     pairwise_conn = identical(connectivity, "pairwise"),
     metric = metric,
     n_neighbors = as.integer(n_neighbors),

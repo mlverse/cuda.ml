@@ -32,20 +32,20 @@ __host__ Rcpp::List qn_fit(Rcpp::NumericMatrix const& X,
   auto const n_samples = m.numCols;
   auto const n_features = m.numRows;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   auto handle = std::make_unique<raft::handle_t>();
-  handle_utils::initializeHandle(*handle, stream_view.value());
+  handle_utils::initializeHandle(*handle, stream);
 
   // QN input
   auto const& h_X = m.values;
   thrust::device_vector<double> d_X(h_X.size());
   auto CUML4R_ANONYMOUS_VARIABLE(X_h2d) =
-    async_copy(stream_view.value(), h_X.cbegin(), h_X.cend(), d_X.begin());
+    async_copy(stream, h_X.cbegin(), h_X.cend(), d_X.begin());
 
   auto h_y(Rcpp::as<pinned_host_vector<double>>(y));
   thrust::device_vector<double> d_y(h_y.size());
   auto CUML4R_ANONYMOUS_VARIABLE(y_h2d) =
-    async_copy(stream_view.value(), h_y.cbegin(), h_y.cend(), d_y.begin());
+    async_copy(stream, h_y.cbegin(), h_y.cend(), d_y.begin());
 
   thrust::device_vector<double> d_sample_weight;
   CUML4R_MAYBE_UNUSED AsyncCopyCtx sample_weight_h2d;
@@ -53,8 +53,8 @@ __host__ Rcpp::List qn_fit(Rcpp::NumericMatrix const& X,
     d_sample_weight.resize(sample_weight.size());
     auto h_sample_weight(Rcpp::as<pinned_host_vector<double>>(sample_weight));
     sample_weight_h2d =
-      async_copy(stream_view.value(), h_sample_weight.cbegin(),
-                 h_sample_weight.cend(), d_sample_weight.begin());
+      async_copy(stream, h_sample_weight.cbegin(), h_sample_weight.cend(),
+                 d_sample_weight.begin());
   }
 
   auto const n_classes_dim = (n_classes - (loss_type == 0 ? 1 : 0));
@@ -86,13 +86,13 @@ __host__ Rcpp::List qn_fit(Rcpp::NumericMatrix const& X,
     /*sample_weight=*/d_sample_weight.empty() ? nullptr
                                               : d_sample_weight.data().get());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<double> h_coefs(d_coefs.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(coefs_d2h) = async_copy(
-    stream_view.value(), d_coefs.cbegin(), d_coefs.cend(), h_coefs.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(coefs_d2h) =
+    async_copy(stream, d_coefs.cbegin(), d_coefs.cend(), h_coefs.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   Rcpp::List model;
   model[qn::kCoefs] =
@@ -123,21 +123,21 @@ Rcpp::NumericVector qn_predict(Rcpp::NumericMatrix const& X,
     Rcpp::stop("Coefficient dimensions do not match the QN model.");
   }
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   auto handle = std::make_unique<raft::handle_t>();
-  handle_utils::initializeHandle(*handle, stream_view.value());
+  handle_utils::initializeHandle(*handle, stream);
 
   // QN input
   auto const& h_X = m_X.values;
   thrust::device_vector<double> d_X(h_X.size());
   auto CUML4R_ANONYMOUS_VARIABLE(X_h2d) =
-    async_copy(stream_view.value(), h_X.cbegin(), h_X.cend(), d_X.begin());
+    async_copy(stream, h_X.cbegin(), h_X.cend(), d_X.begin());
 
   auto const m_coefs = Matrix<>(coefs, /*transpose=*/true);
   auto const& h_coefs = m_coefs.values;
   thrust::device_vector<double> d_coefs(h_coefs.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(coefs_h2d) = async_copy(
-    stream_view.value(), h_coefs.cbegin(), h_coefs.cend(), d_coefs.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(coefs_h2d) =
+    async_copy(stream, h_coefs.cbegin(), h_coefs.cend(), d_coefs.begin());
 
   // QN output
   thrust::device_vector<double> d_preds(n_samples);
@@ -157,13 +157,13 @@ Rcpp::NumericVector qn_predict(Rcpp::NumericMatrix const& X,
     /*coefs=*/d_coefs.data().get(),
     /*preds=*/d_preds.data().get());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<double> h_preds(n_samples);
-  auto CUML4R_ANONYMOUS_VARIABLE(preds_d2h) = async_copy(
-    stream_view.value(), d_preds.cbegin(), d_preds.cend(), h_preds.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(preds_d2h) =
+    async_copy(stream, d_preds.cbegin(), d_preds.cend(), h_preds.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   return Rcpp::NumericVector(h_preds.begin(), h_preds.end());
 }
@@ -190,20 +190,20 @@ Rcpp::NumericMatrix qn_predict_probabilities(
     Rcpp::stop("Coefficient dimensions do not match the QN model.");
   }
 
-  auto const stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   auto handle = std::make_unique<raft::handle_t>();
-  handle_utils::initializeHandle(*handle, stream_view.value());
+  handle_utils::initializeHandle(*handle, stream);
 
   auto const& h_X = m_X.values;
   thrust::device_vector<double> d_X(h_X.size());
   auto CUML4R_ANONYMOUS_VARIABLE(X_h2d) =
-    async_copy(stream_view.value(), h_X.cbegin(), h_X.cend(), d_X.begin());
+    async_copy(stream, h_X.cbegin(), h_X.cend(), d_X.begin());
 
   auto const m_coefs = Matrix<>(coefs, /*transpose=*/true);
   auto const& h_coefs = m_coefs.values;
   thrust::device_vector<double> d_coefs(h_coefs.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(coefs_h2d) = async_copy(
-    stream_view.value(), h_coefs.cbegin(), h_coefs.cend(), d_coefs.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(coefs_h2d) =
+    async_copy(stream, h_coefs.cbegin(), h_coefs.cend(), d_coefs.begin());
 
   thrust::device_vector<double> d_scores(n_samples * expected_rows);
   ML::GLM::qn_params params;
@@ -221,9 +221,9 @@ Rcpp::NumericMatrix qn_predict_probabilities(
     /*scores=*/d_scores.data().get());
 
   pinned_host_vector<double> h_scores(d_scores.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(scores_d2h) = async_copy(
-    stream_view.value(), d_scores.cbegin(), d_scores.cend(), h_scores.begin());
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  auto CUML4R_ANONYMOUS_VARIABLE(scores_d2h) =
+    async_copy(stream, d_scores.cbegin(), d_scores.cend(), h_scores.begin());
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   Rcpp::NumericMatrix probabilities(n_samples, n_classes);
   for (int row = 0; row < static_cast<int>(n_samples); ++row) {

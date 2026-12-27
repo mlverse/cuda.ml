@@ -71,37 +71,36 @@ class PredictionCtx {
       nFeatures_(x.ncol()),
       modelKnnIndex_(Rcpp::XPtr<knnIndex>(static_cast<SEXP>(model[kIndex]))),
       modelAlgoType_(static_cast<knn::Algo>(Rcpp::as<int>(model[kAlgo]))),
-      modelDistType_(static_cast<knnDistanceType>(Rcpp::as<int>(model[kMetric]))),
+      modelDistType_(
+        static_cast<knnDistanceType>(Rcpp::as<int>(model[kMetric]))),
       modelP_(Rcpp::as<float>(model[kP])),
       modelNSamples_(Rcpp::as<int>(model[kNumSamples])),
       modelNDims_(Rcpp::as<int>(model[kNumDims])),
-      streamView_(stream_allocator::getOrCreateStream()) {
-    handle_utils::initializeHandle(handle_, streamView_.value());
+      stream_(stream_allocator::getOrCreateStream()) {
+    handle_utils::initializeHandle(handle_, stream_);
     auto const x_m = Matrix<float>(x, /*transpose=*/false);
     // KNN classifier input
     auto const& h_x = x_m.values;
     dX_.resize(h_x.size());
-    xH2D_ =
-      async_copy(streamView_.value(), h_x.cbegin(), h_x.cend(), dX_.begin());
+    xH2D_ = async_copy(stream_, h_x.cbegin(), h_x.cend(), dX_.begin());
 
     ResponseVecT const model_resps(
       Rcpp::as<ResponseVecT>(model[detail::kResponses]));
     auto h_y = Rcpp::as<pinned_host_vector<ResponseT>>(model_resps);
     dY_.resize(h_y.size());
-    yH2D_ =
-      async_copy(streamView_.value(), h_y.cbegin(), h_y.cend(), dY_.begin());
+    yH2D_ = async_copy(stream_, h_y.cbegin(), h_y.cend(), dY_.begin());
     if (modelAlgoType_ == knn::Algo::BRUTE_FORCE) {
       auto const input_m = Matrix<float>(
         Rcpp::as<Rcpp::NumericMatrix>(model[kInput]), /*transpose=*/false);
       auto const& h_input = input_m.values;
       dInput_.resize(h_input.size());
-      inputH2D_ = async_copy(streamView_.value(), h_input.cbegin(),
-                             h_input.cend(), dInput_.begin());
+      inputH2D_ =
+        async_copy(stream_, h_input.cbegin(), h_input.cend(), dInput_.begin());
     }
 
     nearestNeighbors_ = query_nearest_neighbors(n_neighbors);
 
-    CUDA_RT_CALL(cudaStreamSynchronize(streamView_.value()));
+    CUDA_RT_CALL(cudaStreamSynchronize(stream_));
   }
 
   __host__ NearestNeighbors query_nearest_neighbors(int const n_neighbors) {
@@ -137,7 +136,7 @@ class PredictionCtx {
   int const modelNSamples_;
   int const modelNDims_;
   // CUDA stream, etc
-  rmm::cuda_stream_view streamView_;
+  cudaStream_t stream_;
   raft::handle_t handle_;
   // KNN classifier inputs
   thrust::device_vector<float> dInput_;  // only used by Algo::BRUTE_FORCE
@@ -292,7 +291,7 @@ __host__ std::unique_ptr<knnIndex> build_knn_index(
                                /*n=*/n_samples,
                                /*D=*/n_features);
 
-    CUDA_RT_CALL(cudaStreamSynchronize(handle.get_stream()));
+    CUDA_RT_CALL(cudaStreamSynchronize(handle.get_stream().get()));
   }
 
   return knn_index;
@@ -317,14 +316,14 @@ __host__ Rcpp::List knn_fit(Rcpp::NumericMatrix const& x, int const algo,
   Rcpp::List model;
 
   if (algo_type != knn::Algo::BRUTE_FORCE) {
-    auto stream_view = stream_allocator::getOrCreateStream();
+    auto const stream = stream_allocator::getOrCreateStream();
     raft::handle_t handle;
-    handle_utils::initializeHandle(handle, stream_view.value());
+    handle_utils::initializeHandle(handle, stream);
     // knn input
     auto const& h_x = input_m.values;
     thrust::device_vector<float> d_x(h_x.size());
     auto CUML4R_ANONYMOUS_VARIABLE(x_h2d) =
-      async_copy(stream_view.value(), h_x.cbegin(), h_x.cend(), d_x.begin());
+      async_copy(stream, h_x.cbegin(), h_x.cend(), d_x.begin());
 
     auto knn_index =
       build_knn_index(handle, /*d_input=*/d_x.data().get(), n_samples,
@@ -359,12 +358,12 @@ __host__ Rcpp::IntegerVector knn_classifier_predict(
                    /*y=*/y_vec, /*n_index_rows=*/ctx.modelNSamples_,
                    /*n_query_rows=*/ctx.nSamples_, /*k=*/n_neighbors);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(ctx.streamView_.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(ctx.stream_));
 
   pinned_host_vector<int> h_out(d_out.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(out_d2h) = async_copy(
-    ctx.streamView_.value(), d_out.cbegin(), d_out.cend(), h_out.begin());
-  CUDA_RT_CALL(cudaStreamSynchronize(ctx.streamView_.value()));
+  auto CUML4R_ANONYMOUS_VARIABLE(out_d2h) =
+    async_copy(ctx.stream_, d_out.cbegin(), d_out.cend(), h_out.begin());
+  CUDA_RT_CALL(cudaStreamSynchronize(ctx.stream_));
 
   return Rcpp::IntegerVector(h_out.cbegin(), h_out.cend());
 }
@@ -389,12 +388,12 @@ __host__ Rcpp::NumericMatrix knn_classifier_predict_probabilities(
     /*y=*/y_vec, /*n_index_rows=*/ctx.modelNSamples_,
     /*n_query_rows=*/ctx.nSamples_, /*k=*/n_neighbors);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(ctx.streamView_.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(ctx.stream_));
 
   pinned_host_vector<float> h_out(d_out.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(out_d2h) = async_copy(
-    ctx.streamView_.value(), d_out.cbegin(), d_out.cend(), h_out.begin());
-  CUDA_RT_CALL(cudaStreamSynchronize(ctx.streamView_.value()));
+  auto CUML4R_ANONYMOUS_VARIABLE(out_d2h) =
+    async_copy(ctx.stream_, d_out.cbegin(), d_out.cend(), h_out.begin());
+  CUDA_RT_CALL(cudaStreamSynchronize(ctx.stream_));
 
   return Rcpp::transpose(
     Rcpp::NumericMatrix(n_classes, ctx.nSamples_, h_out.begin()));
@@ -416,12 +415,12 @@ Rcpp::NumericVector knn_regressor_predict(Rcpp::List const& model,
                   /*n_rows=*/ctx.modelNSamples_,
                   /*n_samples=*/ctx.nSamples_, /*k=*/n_neighbors);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(ctx.streamView_.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(ctx.stream_));
 
   pinned_host_vector<float> h_out(d_out.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(out_d2h) = async_copy(
-    ctx.streamView_.value(), d_out.cbegin(), d_out.cend(), h_out.begin());
-  CUDA_RT_CALL(cudaStreamSynchronize(ctx.streamView_.value()));
+  auto CUML4R_ANONYMOUS_VARIABLE(out_d2h) =
+    async_copy(ctx.stream_, d_out.cbegin(), d_out.cend(), h_out.begin());
+  CUDA_RT_CALL(cudaStreamSynchronize(ctx.stream_));
 
   return Rcpp::NumericVector(h_out.begin(), h_out.end());
 }

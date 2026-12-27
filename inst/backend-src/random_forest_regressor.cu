@@ -68,12 +68,12 @@ SEXP rf_regressor_fit(Rcpp::NumericMatrix const& input,
 
   thrust::device_vector<double> device_input(input_matrix.values.size());
   auto CUML4R_ANONYMOUS_VARIABLE(input_copy) =
-    async_copy(stream.value(), input_matrix.values.cbegin(),
-               input_matrix.values.cend(), device_input.begin());
+    async_copy(stream, input_matrix.values.cbegin(), input_matrix.values.cend(),
+               device_input.begin());
   auto const host_responses = Rcpp::as<std::vector<double>>(responses);
   thrust::device_vector<double> device_responses(host_responses.size());
   auto CUML4R_ANONYMOUS_VARIABLE(response_copy) =
-    async_copy(stream.value(), host_responses.cbegin(), host_responses.cend(),
+    async_copy(stream, host_responses.cbegin(), host_responses.cend(),
                device_responses.begin());
 
   TreeliteHandle treelite;
