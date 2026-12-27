@@ -25,9 +25,9 @@
 #'   The count is capped at the number of rows. Default: 15L.
 #'
 #' @details The backend computes distances in single precision. For Manhattan
-#'   and cosine linkage, cuda.ml centers and rescales coordinates in double
-#'   precision first. Distances that are close at single precision can still
-#'   tie.
+#'   and cosine linkage, cuda.ml removes common offsets and rescales the
+#'   coordinates in double precision first. When values span a wide range,
+#'   small differences can still disappear in single precision and cause ties.
 #'
 #' @return A clustering object with the following attributes:
 #'   "n_clusters": The number of clusters found by the algorithm.
@@ -95,9 +95,11 @@ cuda_ml_agglomerative_clustering <- function(
     cosine = 4L
   )
   if (distance != 1L) {
-    # A translation and a common positive scale preserve the linkage order.
-    center <- as.double(apply(x, 2L, stats::median))
-    x <- sweep(x, 2L, center, "-")
+    # Use the point nearest zero in each column's range. This removes common
+    # offsets without moving small values away from zero in mixed-scale data.
+    bounds <- apply(x, 2L, range)
+    origin <- pmin(pmax(0, bounds[1L, ]), bounds[2L, ])
+    x <- sweep(x, 2L, origin, "-")
     scale <- max(abs(x))
     if (scale > 0) x <- x / scale
   }

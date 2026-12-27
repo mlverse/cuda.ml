@@ -56,9 +56,9 @@ linkage distance.
 }
 \details{
 The backend computes distances in single precision. For Manhattan
-and cosine linkage, cuda.ml centers and rescales coordinates in double
-precision first. Distances that are close at single precision can still
-tie.
+and cosine linkage, cuda.ml removes common offsets and rescales the
+coordinates in double precision first. When values span a wide range,
+small differences can still disappear in single precision and cause ties.
 }
 \examples{
 

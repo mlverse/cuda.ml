@@ -89,6 +89,18 @@ test_that("Manhattan linkage is invariant to a common positive scale", {
   }
 })
 
+test_that("Manhattan linkage retains nearby points alongside distant ones", {
+  x <- cbind(c(0, 9, 10, 1e9, 1e9 + 128, 1e9 + 384))
+  for (sign in c(-1, 1)) {
+    fit <- cuda_ml_agglomerative_clustering(
+      sign * x,
+      n_clusters = 5L,
+      metric = "manhattan"
+    )
+    expect_identical(which(fit$labels == fit$labels[2L]), c(2L, 3L))
+  }
+})
+
 test_that("cosine linkage separates nearly parallel directions", {
   for (offset in c(0, 1)) {
     x <- cbind(1, offset + c(0, 2^-28, 0, 2^-28))
