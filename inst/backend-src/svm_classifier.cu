@@ -69,20 +69,20 @@ __host__ SEXP svc_fit(Rcpp::NumericMatrix const& input,
   auto const n_samples = m.numCols;
   auto const n_features = m.numRows;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   auto handle = std::make_unique<raft::handle_t>();
-  handle_utils::initializeHandle(*handle, stream_view.value());
+  handle_utils::initializeHandle(*handle, stream);
 
   // SVM input
   auto const& h_input = m.values;
   thrust::device_vector<double> d_input(h_input.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) = async_copy(
-    stream_view.value(), h_input.cbegin(), h_input.cend(), d_input.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) =
+    async_copy(stream, h_input.cbegin(), h_input.cend(), d_input.begin());
 
   auto h_labels(Rcpp::as<pinned_host_vector<double>>(labels));
   thrust::device_vector<double> d_labels(h_labels.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(labels_h2d) = async_copy(
-    stream_view.value(), h_labels.cbegin(), h_labels.cend(), d_labels.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(labels_h2d) =
+    async_copy(stream, h_labels.cbegin(), h_labels.cend(), d_labels.begin());
 
   thrust::device_vector<double> d_sample_weights;
   CUML4R_MAYBE_UNUSED AsyncCopyCtx sample_weights_h2d;
@@ -91,8 +91,8 @@ __host__ SEXP svc_fit(Rcpp::NumericMatrix const& input,
       Rcpp::as<pinned_host_vector<double>>(sample_weights));
     d_sample_weights.resize(h_sample_weights.size());
     sample_weights_h2d =
-      async_copy(stream_view.value(), h_sample_weights.cbegin(),
-                 h_sample_weights.cend(), d_sample_weights.begin());
+      async_copy(stream, h_sample_weights.cbegin(), h_sample_weights.cend(),
+                 d_sample_weights.begin());
   }
 
   ML::matrix::KernelParams kernel_params{
@@ -111,7 +111,7 @@ __host__ SEXP svc_fit(Rcpp::NumericMatrix const& input,
            d_labels.data().get(),
            d_sample_weights.empty() ? nullptr : d_sample_weights.data().get());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   return Rcpp::XPtr<ModelCtx>(new ModelCtx(std::move(handle), std::move(svc)));
 }
@@ -124,7 +124,7 @@ __host__ SEXP svc_predict(SEXP model_xptr, Rcpp::NumericMatrix const& input,
 
   auto ctx = Rcpp::XPtr<ModelCtx>(model_xptr);
   auto const& svc = ctx->model_;
-  cudaStream_t const stream = ctx->handle_->get_stream();
+  cudaStream_t const stream = ctx->handle_->get_stream().get();
 
   // input
   auto const& h_input = m.values;
@@ -162,9 +162,9 @@ __host__ Rcpp::List svc_get_state(SEXP model) {
 }
 
 __host__ SEXP svc_set_state(Rcpp::List const& state) {
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   auto handle = std::make_unique<raft::handle_t>();
-  handle_utils::initializeHandle(*handle, stream_view.value());
+  handle_utils::initializeHandle(*handle, stream);
 
   auto model = std::make_unique<ML::SVM::SVC<double>>(*handle);
 

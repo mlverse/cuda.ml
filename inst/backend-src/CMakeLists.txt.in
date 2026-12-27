@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.21.1 FATAL_ERROR)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CUDA_STANDARD 17)
+set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall")
 
@@ -10,42 +10,24 @@ project(cuda.ml LANGUAGES CUDA CXX)
 
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
     message(FATAL_ERROR
-      "The pinned nvForest 26.06 binary uses GCC 14 C++ symbol mangling; "
+      "The pinned nvForest 26.12 binary uses GCC 14 C++ symbol mangling; "
       "use GCC 14 or newer.")
 endif()
 
 if(DEFINED CUML_INCLUDE_DIR)
     # CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES is needed so that cuda_runtime.h is found
-    # CUML_INCLUDE_DIR is needed so that kmeans/kmeans_c.h is found
     set(CUML4R_INCLUDE_DIRS ${CUML_INCLUDE_DIR} ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
     if(EXISTS "${CUML_INCLUDE_DIR}/rapids")
-      # RAPIDS pip wheels may ship a CCCL copy that matches the RAPIDS shared
-      # libraries under include/rapids, plus a newer top-level CCCL copy.
-      # Prefer the ABI-compatible copy for cuda/cub/thrust/nv headers.
+      # Match the CCCL headers used by the RAPIDS shared libraries.
       include_directories(BEFORE SYSTEM ${CUML_INCLUDE_DIR}/rapids)
     endif()
 else()
     message(FATAL_ERROR "CUML_INCLUDE_DIR not specified.")
 endif(DEFINED CUML_INCLUDE_DIR)
 if(DEFINED CUML_LIB_DIR)
-    find_library(
-      CUML_LIBRARY
-      NAMES cuml
-      PATHS ${CUML_LIB_DIR}
-      NO_DEFAULT_PATH
-    )
-    if(NOT CUML_LIBRARY)
-      message(FATAL_ERROR "libcuml.so was not found in ${CUML_LIB_DIR}.")
-    endif()
-    find_library(
-      NVFOREST_LIBRARY
-      NAMES nvforest++
-      PATHS ${CUML_LIB_DIR}
-      NO_DEFAULT_PATH
-    )
-    if(NOT NVFOREST_LIBRARY)
-      message(FATAL_ERROR "libnvforest++.so was not found in ${CUML_LIB_DIR}.")
-    endif()
+    find_library(CUML_LIBRARY NAMES cuml PATHS ${CUML_LIB_DIR} NO_DEFAULT_PATH REQUIRED)
+    find_library(NVFOREST_LIBRARY NAMES nvforest PATHS ${CUML_LIB_DIR} NO_DEFAULT_PATH REQUIRED)
+    find_library(RMM_LIBRARY NAMES rmm PATHS ${CUML_LIB_DIR} NO_DEFAULT_PATH REQUIRED)
     set(TREELITE_STATIC_LIBRARY "${CUML_LIB_DIR}/libtreelite_static.a")
     if(NOT EXISTS "${TREELITE_STATIC_LIBRARY}")
       message(FATAL_ERROR "libtreelite_static.a was not found in ${CUML_LIB_DIR}.")
@@ -172,6 +154,7 @@ target_link_libraries(
   PRIVATE
   ${CUML_LIBRARY}
   ${NVFOREST_LIBRARY}
+  ${RMM_LIBRARY}
   ${TREELITE_STATIC_LIBRARY}
   cublas
   cusolver

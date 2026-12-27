@@ -76,10 +76,9 @@ stopifnot(
 license_sources <- c(
   "cuda.ml" = "LICENSE.md",
   "cuda.ml dependency provenance" = file.path("inst", "COPYRIGHTS"),
-  "Treelite 4.7.0" = file.path(
-    "inst",
-    "third-party",
-    "treelite-LICENSE"
+  setNames(
+    file.path("inst", "third-party", "treelite-LICENSE"),
+    paste("Treelite", metadata[["Treelite"]])
   ),
   "RapidJSON ab1842a2dae061284c0a62dca1cc6d5e7e37e346" = file.path(
     "inst",
@@ -96,10 +95,9 @@ license_sources <- c(
     "third-party",
     "mdspan-LICENSE"
   ),
-  "nvForest 26.06.0" = file.path(
-    "inst",
-    "third-party",
-    "nvforest-LICENSE"
+  setNames(
+    file.path("inst", "third-party", "nvforest-LICENSE"),
+    paste("nvForest", metadata[["nvForest"]])
   )
 )
 stopifnot(

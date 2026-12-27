@@ -22,9 +22,9 @@ __host__ Rcpp::List dbscan(Rcpp::NumericMatrix const& x, int const min_pts,
   auto const n_features = m.numCols;
   auto const& h_src_data = m.values;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // dbscan input data
   thrust::device_vector<double> d_src_data(h_src_data.size());
@@ -32,9 +32,8 @@ __host__ Rcpp::List dbscan(Rcpp::NumericMatrix const& x, int const min_pts,
   // dbscan output data
   thrust::device_vector<int> d_labels(n_samples);
 
-  auto CUML4R_ANONYMOUS_VARIABLE(src_data_h2d) =
-    async_copy(stream_view.value(), h_src_data.cbegin(), h_src_data.cend(),
-               d_src_data.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(src_data_h2d) = async_copy(
+    stream, h_src_data.cbegin(), h_src_data.cend(), d_src_data.begin());
 
   ML::Dbscan::fit(handle, /*input=*/d_src_data.data().get(),
                   /*n_rows=*/n_samples, /*n_cols=*/n_features, eps, min_pts,
@@ -46,13 +45,13 @@ __host__ Rcpp::List dbscan(Rcpp::NumericMatrix const& x, int const min_pts,
                     verbosity),
                   /*opg=*/false);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<int> h_labels(n_samples);
-  auto CUML4R_ANONYMOUS_VARIABLE(labels_d2h) = async_copy(
-    stream_view.value(), d_labels.cbegin(), d_labels.cend(), h_labels.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(labels_d2h) =
+    async_copy(stream, d_labels.cbegin(), d_labels.cend(), h_labels.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   result["labels"] = Rcpp::IntegerVector(h_labels.cbegin(), h_labels.cend());
 

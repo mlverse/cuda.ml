@@ -21,19 +21,19 @@ __host__ Rcpp::List lm_fit(
   auto const n_rows = m.numCols;
   auto const n_cols = m.numRows;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // LM input
   auto const& h_input = m.values;
   thrust::device_vector<double> d_input(h_input.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) = async_copy(
-    stream_view.value(), h_input.cbegin(), h_input.cend(), d_input.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) =
+    async_copy(stream, h_input.cbegin(), h_input.cend(), d_input.begin());
   auto const h_labels = Rcpp::as<pinned_host_vector<double>>(y);
   thrust::device_vector<double> d_labels(h_labels.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(labels_h2d) = async_copy(
-    stream_view.value(), h_labels.cbegin(), h_labels.cend(), d_labels.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(labels_h2d) =
+    async_copy(stream, h_labels.cbegin(), h_labels.cend(), d_labels.begin());
 
   // LM output
   thrust::device_vector<double> d_coef(n_cols);
@@ -50,12 +50,12 @@ __host__ Rcpp::List lm_fit(
 
   fit_impl(handle, params);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<double> h_coef(n_cols);
-  auto CUML4R_ANONYMOUS_VARIABLE(coef_d2h) = async_copy(
-    stream_view.value(), d_coef.cbegin(), d_coef.cend(), h_coef.begin());
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  auto CUML4R_ANONYMOUS_VARIABLE(coef_d2h) =
+    async_copy(stream, d_coef.cbegin(), d_coef.cend(), h_coef.begin());
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   Rcpp::List model;
   model[cuml4r::lm::kCoef] = Rcpp::NumericVector(h_coef.begin(), h_coef.end());

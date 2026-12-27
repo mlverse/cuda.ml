@@ -1,12 +1,14 @@
 cuda.ml is Copyright (c) 2021 cuda.ml authors and is distributed under the
 MIT license in LICENSE.
 
-The downloadable cuda.ml backends statically link Treelite 4.7.0. Treelite is
-not a separate runtime download. The CPU-only backend also compiles nvForest
-26.06.0 CPU template code directly into cuda.ml.nvforest.so.
+The cuda.ml backends statically link Treelite. The CPU-only backend also
+compiles nvForest CPU template code directly into cuda.ml.nvforest.so.
+The published 0.4.2 downloads use Treelite 4.7.0 and nvForest 26.06.0.
+The current source build uses Treelite 4.8.1 and nvForest 26.12.0.
 
 Component       Version or revision                              License file
 nvForest        26.06.0 (a9216c6162daef1434fd4cfa554c7a963c6b2016) third-party/nvforest-LICENSE
+nvForest        26.12.0 (5502a58d62e545e521e4753bf04813169d9fe1e8) third-party/nvforest-LICENSE
 
 The nvForest license is copied from the exact tagged source artifact. The
 CPU-only archive contains no nvForest, RMM, RAPIDS Logger, libgomp, CUDA, or
@@ -18,10 +20,9 @@ Treelite. Their header code may be incorporated into the static backend, but
 they are not installed or downloaded as separate runtime libraries.
 
 Component       Version or revision                              License file
-Treelite        4.7.0                                            third-party/treelite-LICENSE
+Treelite        4.7.0 and 4.8.1                                  third-party/treelite-LICENSE
 RapidJSON       ab1842a2dae061284c0a62dca1cc6d5e7e37e346         third-party/rapidjson-LICENSE
 nlohmann/json   3.11.3                                           third-party/nlohmann-json-LICENSE
 mdspan          0.6.0                                            third-party/mdspan-LICENSE
 
-The license files are copied from the exact source artifacts used by the
-Treelite 4.7.0 build.
+The license files are copied from the source artifacts used by both builds.

@@ -164,7 +164,8 @@ stopifnot(
       "libcusolver.so.12",
       expected_cudart_soname,
       "libcusparse.so.12",
-      "libnvforest++.so"
+      "libnvforest.so",
+      "librmm.so"
     )
   )
 )

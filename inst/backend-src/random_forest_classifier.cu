@@ -92,13 +92,12 @@ SEXP rf_classifier_fit(Rcpp::NumericMatrix const& input,
 
   thrust::device_vector<double> device_input(input_matrix.values.size());
   auto CUML4R_ANONYMOUS_VARIABLE(input_copy) =
-    async_copy(stream.value(), input_matrix.values.cbegin(),
-               input_matrix.values.cend(), device_input.begin());
+    async_copy(stream, input_matrix.values.cbegin(), input_matrix.values.cend(),
+               device_input.begin());
   auto const host_labels = Rcpp::as<std::vector<int>>(labels);
   thrust::device_vector<int> device_labels(host_labels.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(label_copy) =
-    async_copy(stream.value(), host_labels.cbegin(), host_labels.cend(),
-               device_labels.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(label_copy) = async_copy(
+    stream, host_labels.cbegin(), host_labels.cend(), device_labels.begin());
 
   TreeliteHandle treelite;
   ML::fit_treelite<double, int>(

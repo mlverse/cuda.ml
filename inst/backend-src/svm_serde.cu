@@ -51,7 +51,7 @@ __host__ Rcpp::List getState(ML::SVM::SvmParameter const& svm_params) {
 __host__ Rcpp::List getState(ML::SVM::SvmModel<double> const& svm_model,
                              raft::handle_t const& handle) {
   Rcpp::List state;
-  cudaStream_t const stream = handle.get_stream();
+  cudaStream_t const stream = handle.get_stream().get();
 
   pinned_host_vector<double> h_dual_coefs(svm_model.n_support);
   CUDA_RT_CALL(cudaMemcpyAsync(
@@ -132,7 +132,7 @@ __host__ void setState(ML::SVM::SvmModel<double>& svm_model,
   svm_model.n_cols = n_cols;
   svm_model.b = state[kSvmModelB];
 
-  cudaStream_t const stream = handle.get_stream();
+  cudaStream_t const stream = handle.get_stream().get();
 
   CUDA_RT_CALL(cudaMalloc(&svm_model.dual_coefs, n_support * sizeof(double)));
   auto const h_dual_coefs =

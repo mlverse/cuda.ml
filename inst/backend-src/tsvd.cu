@@ -37,15 +37,15 @@ __host__ Rcpp::List tsvd_fit_transform(Rcpp::NumericMatrix const& x,
   params->n_components = n_components;
   params->algorithm = static_cast<ML::solver>(algo);
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // TSVD input
   auto const& h_input = m.values;
   thrust::device_vector<double> d_input(h_input.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) = async_copy(
-    stream_view.value(), h_input.cbegin(), h_input.cend(), d_input.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) =
+    async_copy(stream, h_input.cbegin(), h_input.cend(), d_input.begin());
 
   // TSVD outputs
   thrust::device_vector<double> d_transformed_data;
@@ -72,19 +72,13 @@ __host__ Rcpp::List tsvd_fit_transform(Rcpp::NumericMatrix const& x,
       /*explained_var=*/d_explained_var.data().get(),
       /*explained_var_ratio=*/d_explained_var_ratio.data().get(),
       /*singular_vals=*/d_singular_vals.data().get(),
-      /*prms=*/*params
-      ,
-      /*flip_signs_based_on_U=*/true
-    );
+      /*prms=*/*params);
   } else {
     ML::tsvdFit(handle,
                 /*input=*/d_input.data().get(),
                 /*components=*/d_components.data().get(),
                 /*singular_vals=*/d_singular_vals.data().get(),
-                /*prms=*/*params
-                ,
-                /*flip_signs_based_on_U=*/true
-    );
+                /*prms=*/*params);
   }
 
   pinned_host_vector<double> h_transformed_data;
@@ -105,29 +99,28 @@ __host__ Rcpp::List tsvd_fit_transform(Rcpp::NumericMatrix const& x,
   CUML4R_MAYBE_UNUSED AsyncCopyCtx transformed_data_d2h;
   if (transform_input) {
     transformed_data_d2h =
-      async_copy(stream_view.value(), d_transformed_data.cbegin(),
-                 d_transformed_data.cend(), h_transformed_data.begin());
+      async_copy(stream, d_transformed_data.cbegin(), d_transformed_data.cend(),
+                 h_transformed_data.begin());
   }
-  auto CUML4R_ANONYMOUS_VARIABLE(components_d2h) =
-    async_copy(stream_view.value(), d_components.cbegin(), d_components.cend(),
-               h_components.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(components_d2h) = async_copy(
+    stream, d_components.cbegin(), d_components.cend(), h_components.begin());
   CUML4R_MAYBE_UNUSED AsyncCopyCtx explained_var_d2h;
   if (transform_input) {
     explained_var_d2h =
-      async_copy(stream_view.value(), d_explained_var.cbegin(),
-                 d_explained_var.cend(), h_explained_var.begin());
+      async_copy(stream, d_explained_var.cbegin(), d_explained_var.cend(),
+                 h_explained_var.begin());
   }
   CUML4R_MAYBE_UNUSED AsyncCopyCtx explained_var_ratio_d2h;
   if (transform_input) {
     explained_var_ratio_d2h =
-      async_copy(stream_view.value(), d_explained_var_ratio.cbegin(),
+      async_copy(stream, d_explained_var_ratio.cbegin(),
                  d_explained_var_ratio.cend(), h_explained_var_ratio.begin());
   }
   auto CUML4R_ANONYMOUS_VARIABLE(singular_vals_d2h) =
-    async_copy(stream_view.value(), d_singular_vals.cbegin(),
-               d_singular_vals.cend(), h_singular_vals.begin());
+    async_copy(stream, d_singular_vals.cbegin(), d_singular_vals.cend(),
+               h_singular_vals.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   result["components"] =
     Rcpp::NumericMatrix(n_components, n_cols, h_components.begin());
@@ -158,19 +151,18 @@ __host__ Rcpp::NumericMatrix tsvd_transform(Rcpp::List model,
   auto params = *model_params;
   params.n_rows = m.numCols;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // transform inputs
   thrust::device_vector<double> d_input(h_input.size());
   thrust::device_vector<double> d_components(h_components.size());
 
-  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) = async_copy(
-    stream_view.value(), h_input.cbegin(), h_input.cend(), d_input.begin());
-  auto CUML4R_ANONYMOUS_VARIABLE(components_h2d) =
-    async_copy(stream_view.value(), h_components.cbegin(), h_components.cend(),
-               d_components.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) =
+    async_copy(stream, h_input.cbegin(), h_input.cend(), d_input.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(components_h2d) = async_copy(
+    stream, h_components.cbegin(), h_components.cend(), d_components.begin());
 
   // transform output
   thrust::device_vector<double> d_result(params.n_rows * params.n_components);
@@ -180,13 +172,13 @@ __host__ Rcpp::NumericMatrix tsvd_transform(Rcpp::List model,
                     /*trans_input=*/d_result.data().get(),
                     /*prms=*/params);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<double> h_result(d_result.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(result_d2h) = async_copy(
-    stream_view.value(), d_result.cbegin(), d_result.cend(), h_result.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(result_d2h) =
+    async_copy(stream, d_result.cbegin(), d_result.cend(), h_result.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   return Rcpp::NumericMatrix(params.n_rows, params.n_components,
                              h_result.begin());
@@ -202,19 +194,18 @@ __host__ Rcpp::NumericMatrix tsvd_inverse_transform(
   auto params = *model_params;
   params.n_rows = m.numCols;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // inverse transform inputs
   thrust::device_vector<double> d_input(h_input.size());
   thrust::device_vector<double> d_components(h_components.size());
 
-  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) = async_copy(
-    stream_view.value(), h_input.cbegin(), h_input.cend(), d_input.begin());
-  auto CUML4R_ANONYMOUS_VARIABLE(components_h2d) =
-    async_copy(stream_view.value(), h_components.cbegin(), h_components.cend(),
-               d_components.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(input_h2d) =
+    async_copy(stream, h_input.cbegin(), h_input.cend(), d_input.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(components_h2d) = async_copy(
+    stream, h_components.cbegin(), h_components.cend(), d_components.begin());
 
   // inverse transform output
   thrust::device_vector<double> d_result(params.n_rows * params.n_cols);
@@ -224,13 +215,13 @@ __host__ Rcpp::NumericMatrix tsvd_inverse_transform(
                            /*input=*/d_result.data().get(),
                            /*prms=*/params);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<double> h_result(d_result.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(result_d2h) = async_copy(
-    stream_view.value(), d_result.cbegin(), d_result.cend(), h_result.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(result_d2h) =
+    async_copy(stream, d_result.cbegin(), d_result.cend(), h_result.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   return Rcpp::NumericMatrix(params.n_rows, params.n_cols, h_result.begin());
 }

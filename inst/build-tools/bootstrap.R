@@ -10,10 +10,6 @@ cuml_managed_cuda_component_version <- function() {
   unname(cuml_artifact_metadata()[["CUDA-Component"]])
 }
 
-cuml_managed_cuda_cccl_version <- function() {
-  unname(cuml_artifact_metadata()[["CUDA-CCCL"]])
-}
-
 cuml_managed_rapids_version <- function() {
   unname(cuml_artifact_metadata()[["RAPIDS"]])
 }
@@ -40,14 +36,6 @@ cuml_managed_ninja_version <- function() {
 
 cuml_managed_cuda_architectures <- function() {
   unname(cuml_artifact_metadata()[["Architectures"]])
-}
-
-cuml_managed_platform <- function() {
-  unname(cuml_artifact_metadata()[["Platform"]])
-}
-
-cuml_managed_minimum_driver <- function() {
-  unname(cuml_artifact_metadata()[["Minimum-Driver"]])
 }
 
 cuml_bootstrap_cache_dir <- function() {
@@ -174,11 +162,14 @@ build_treelite_static <- function(target, prefix, cxx) {
     dir.exists(prefix),
     dir.exists(file.path(prefix, "include")),
     dir.exists(file.path(prefix, "lib")),
-    file.exists(cxx),
-    identical(cuml_managed_treelite_version(), "4.7.0")
+    file.exists(cxx)
   )
 
-  treelite_source <- file.path(target, "treelite-4.7.0", "cpp_src")
+  treelite_source <- file.path(
+    target,
+    paste0("treelite-", cuml_managed_treelite_version()),
+    "cpp_src"
+  )
   rapidjson_source <- file.path(
     target,
     "rapidjson-ab1842a2dae061284c0a62dca1cc6d5e7e37e346"
@@ -276,7 +267,12 @@ extract_cuml_artifact_prefix <- function(target, prefix, cxx) {
     file.path(target, "cmake", "data"),
     file.path(prefix, "cmake")
   )
-  ninja <- file.path(target, "ninja", "data", "bin", "ninja")
+  ninja <- file.path(
+    target,
+    paste0("ninja-", cuml_managed_ninja_version(), ".data"),
+    "scripts",
+    "ninja"
+  )
   dir.create(file.path(prefix, "bin"), recursive = TRUE, showWarnings = FALSE)
   if (
     !file.exists(ninja) ||
@@ -285,8 +281,11 @@ extract_cuml_artifact_prefix <- function(target, prefix, cxx) {
     stop2("The locked Ninja artifact layout is incomplete.")
   }
 
+  # The RAPIDS wheels include the matching CCCL headers under include/rapids.
   for (pkg in c(
     "libcuml",
+    "libcuvs",
+    "libkvikio",
     "libnvforest",
     "libraft",
     "librmm",
@@ -302,10 +301,6 @@ extract_cuml_artifact_prefix <- function(target, prefix, cxx) {
     )
   }
 
-  copy_required_dir(
-    file.path(target, "cuda", "cccl", "headers", "include"),
-    file.path(prefix, "include")
-  )
   copy_required_dir(
     file.path(target, "nvidia", "cu13", "include"),
     file.path(prefix, "include")
@@ -332,6 +327,10 @@ extract_cuml_artifact_prefix <- function(target, prefix, cxx) {
   )
   copy_required_dir(
     file.path(target, "libcuml_cu13.libs"),
+    file.path(prefix, "lib")
+  )
+  copy_required_dir(
+    file.path(target, "libkvikio_cu13.libs"),
     file.path(prefix, "lib")
   )
   prepare_cuml_managed_executables(prefix)
@@ -492,13 +491,9 @@ check_managed_build_prefix <- function(prefix) {
   required <- file.path(
     prefix,
     c(
-      "include/nvforest/forest_model.hpp",
-      "include/nvforest/treelite_importer.hpp",
-      "include/treelite/tree.h",
-      "include/treelite/version.h",
-      "lib/libnvforest++.so",
-      "lib/libtreelite_static.a",
-      "lib/libgomp-855c301a.so.1.0.0"
+      "include/rapids/cuda/stream",
+      "lib/libgomp-ab7583be.so.1.0.0",
+      "lib/libzstd-aca2a5fd.so.1.5.7"
     )
   )
 
@@ -522,18 +517,6 @@ check_managed_build_prefix <- function(prefix) {
       cuml_managed_cuda_version()
     ) &&
     identical(
-      cuml_version_from_prefix(prefix),
-      cuml_managed_rapids_version()
-    ) &&
-    identical(
-      nvforest_version_from_prefix(prefix),
-      cuml_managed_nvforest_version()
-    ) &&
-    identical(
-      treelite_version_from_prefix(prefix),
-      cuml_managed_treelite_version()
-    ) &&
-    identical(
       cuml_executable_version(
         cmake,
         "--version",
@@ -547,7 +530,7 @@ check_managed_build_prefix <- function(prefix) {
         "--version",
         "^([0-9]+[.][0-9]+[.][0-9]+)([.].*)?$"
       ),
-      sub("[.]1$", "", cuml_managed_ninja_version())
+      cuml_managed_ninja_version()
     ) &&
     !is.null(metadata) &&
     all(names(expected_metadata) %in% names(metadata)) &&

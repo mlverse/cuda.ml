@@ -37,18 +37,17 @@ __host__ Rcpp::List kmeans(Rcpp::NumericMatrix const& x, int const k,
     seed, raft::random::GeneratorType::GenPhilox);
   params.verbosity = static_cast<rapids_logger::level_enum>(verbosity);
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // kmeans input data
   auto const& h_src_data = m.values;
 
   auto const n_centroid_values = params.n_clusters * n_features;
   thrust::device_vector<double> d_src_data(h_src_data.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(src_data_h2d) =
-    async_copy(stream_view.value(), h_src_data.cbegin(), h_src_data.cend(),
-               d_src_data.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(src_data_h2d) = async_copy(
+    stream, h_src_data.cbegin(), h_src_data.cend(), d_src_data.begin());
 
   // kmeans outputs
   thrust::device_vector<double> d_pred_centroids(n_centroid_values);
@@ -56,8 +55,8 @@ __host__ Rcpp::List kmeans(Rcpp::NumericMatrix const& x, int const k,
   if (params.init == ML::kmeans::KMeansParams::InitMethod::Array) {
     auto const m_centroids = Matrix<>(centroids, /*transpose=*/false);
     auto const& h_centroids = m_centroids.values;
-    centroids_h2d = async_copy(stream_view.value(), h_centroids.cbegin(),
-                               h_centroids.cend(), d_pred_centroids.begin());
+    centroids_h2d = async_copy(stream, h_centroids.cbegin(), h_centroids.cend(),
+                               d_pred_centroids.begin());
   }
   thrust::device_vector<int> d_pred_labels(n_samples);
 
@@ -81,19 +80,19 @@ __host__ Rcpp::List kmeans(Rcpp::NumericMatrix const& x, int const k,
                       /*sample_weight=*/nullptr, /*normalize_weights=*/false,
                       d_pred_labels.data().get(), inertia);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<int> h_pred_labels(n_samples);
   auto CUML4R_ANONYMOUS_VARIABLE(pred_labels_d2h) =
-    async_copy(stream_view.value(), d_pred_labels.cbegin(),
-               d_pred_labels.cend(), h_pred_labels.begin());
+    async_copy(stream, d_pred_labels.cbegin(), d_pred_labels.cend(),
+               h_pred_labels.begin());
 
   pinned_host_vector<double> h_pred_centroids(n_centroid_values);
   auto CUML4R_ANONYMOUS_VARIABLE(pred_centroids_d2h) =
-    async_copy(stream_view.value(), d_pred_centroids.cbegin(),
-               d_pred_centroids.cend(), h_pred_centroids.begin());
+    async_copy(stream, d_pred_centroids.cbegin(), d_pred_centroids.cend(),
+               h_pred_centroids.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   result["labels"] =
     Rcpp::IntegerVector(h_pred_labels.cbegin(), h_pred_labels.cend());

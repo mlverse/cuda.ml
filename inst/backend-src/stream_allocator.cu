@@ -3,7 +3,6 @@
 #include "stream_allocator.h"
 
 #include <rmm/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 
 #include <cstdlib>
 #include <memory>
@@ -33,17 +32,9 @@ __host__ CudaStreamsMap& cudaStreamsMap() {
 namespace cuml4r {
 namespace stream_allocator {
 
-__host__ rmm::cuda_stream_view getOrCreateStream() {
-  auto const dev_id = currentDevice();
-  auto& cuda_streams_map = cudaStreamsMap();
-  auto it = cuda_streams_map.find(dev_id);
-  if (it != cuda_streams_map.end()) {
-    return it->second.value();
-  }
-  auto stream = rmm::cuda_stream();
-  auto stream_view = stream.view();
-  cudaStreamsMap().emplace(dev_id, std::move(stream));
-  return stream_view;
+__host__ cudaStream_t getOrCreateStream() {
+  auto const it = cudaStreamsMap().try_emplace(currentDevice()).first;
+  return it->second.value();
 }
 
 }  // namespace stream_allocator

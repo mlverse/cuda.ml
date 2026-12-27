@@ -12,7 +12,7 @@
 #'                          package's fixed portable architecture list.
 #'
 #' CUDA_ML_BUILD_MODE: Select "managed", "local", or "stub". Managed builds
-#'                     provision the pinned CUDA 13.2.2 / RAPIDS 26.06
+#'                     provision the pinned CUDA and RAPIDS
 #'                     toolchain. Local builds require all inputs explicitly.
 #'                     Stub builds contain no native backend.
 #'
@@ -91,7 +91,6 @@ clear_build_artifacts <- function() {
 
 clear_build_artifacts()
 generate_cuda_ml_native_symbol_manifest()
-cuml_generate_runtime_lock()
 
 run_cmake <- function(
   nvcc,
@@ -249,8 +248,15 @@ if (identical(build_mode, "managed")) {
     stop2(
       "CUML_PREFIX does not contain the exact cuML, nvForest, and Treelite prefix.",
       paste0(
-        "Use CUDA 13.2.2, RAPIDS 26.06, nvForest 26.06.0, and the ",
-        "Treelite 4.7.0 static library."
+        "Use CUDA ",
+        cuml_managed_cuda_toolkit_version(),
+        ", RAPIDS ",
+        cuml_managed_rapids_version(),
+        ", nvForest ",
+        cuml_managed_nvforest_version(),
+        ", and the Treelite ",
+        cuml_managed_treelite_version(),
+        " static library."
       )
     )
   }

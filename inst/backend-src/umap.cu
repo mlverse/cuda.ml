@@ -32,9 +32,9 @@ __host__ Rcpp::List umap_fit(
   auto const n_samples = m_x.numRows;
   auto const n_features = m_x.numCols;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   auto params = std::make_unique<ML::UMAPParams>();
   params->n_neighbors = n_neighbors;
@@ -67,14 +67,13 @@ __host__ Rcpp::List umap_fit(
   auto const& h_x = m_x.values;
   thrust::device_vector<float> d_x(h_x.size());
   auto CUML4R_ANONYMOUS_VARIABLE(x_h2d) =
-    async_copy(stream_view.value(), h_x.cbegin(), h_x.cend(), d_x.begin());
+    async_copy(stream, h_x.cbegin(), h_x.cend(), d_x.begin());
   thrust::device_vector<float> d_y;
   CUML4R_MAYBE_UNUSED AsyncCopyCtx y_h2d;
   if (y.size() > 0) {
     auto const h_y = Rcpp::as<pinned_host_vector<float>>(y);
     d_y.resize(y.size());
-    y_h2d =
-      async_copy(stream_view.value(), h_y.cbegin(), h_y.cend(), d_y.begin());
+    y_h2d = async_copy(stream, h_y.cbegin(), h_y.cend(), d_y.begin());
   }
 
   std::unique_ptr<rmm::device_buffer> d_embedding;
@@ -95,14 +94,14 @@ __host__ Rcpp::List umap_fit(
   auto const d_embedding_data =
     thrust::device_pointer_cast(static_cast<float*>(d_embedding->data()));
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<float> h_embedding(n_samples * n_components);
   auto CUML4R_ANONYMOUS_VARIABLE(embedding_d2h) =
-    async_copy(stream_view.value(), d_embedding_data,
-               d_embedding_data + h_embedding.size(), h_embedding.begin());
+    async_copy(stream, d_embedding_data, d_embedding_data + h_embedding.size(),
+               h_embedding.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   model["umap_params"] = Rcpp::XPtr<ML::UMAPParams>(params.release());
   model["embedding"] = Rcpp::transpose(
@@ -123,24 +122,23 @@ __host__ Rcpp::NumericMatrix umap_transform(Rcpp::List const& model,
     Matrix<float>(model["embedding"], /*transpose=*/false);
   Rcpp::XPtr<ML::UMAPParams> params = model["umap_params"];
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // UMAP transform input
   auto const& h_x = m_x.values;
   thrust::device_vector<float> d_x(h_x.size());
   auto CUML4R_ANONYMOUS_VARIABLE(x_h2d) =
-    async_copy(stream_view.value(), h_x.cbegin(), h_x.cend(), d_x.begin());
+    async_copy(stream, h_x.cbegin(), h_x.cend(), d_x.begin());
   auto const& h_orig_x = m_orig.values;
   thrust::device_vector<float> d_orig_x(h_orig_x.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(orig_x_h2d) = async_copy(
-    stream_view.value(), h_orig_x.cbegin(), h_orig_x.cend(), d_orig_x.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(orig_x_h2d) =
+    async_copy(stream, h_orig_x.cbegin(), h_orig_x.cend(), d_orig_x.begin());
   auto const& h_embedding = m_embedding.values;
   thrust::device_vector<float> d_embedding(h_embedding.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(orig_x_h2d) =
-    async_copy(stream_view.value(), h_embedding.cbegin(), h_embedding.cend(),
-               d_embedding.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(orig_x_h2d) = async_copy(
+    stream, h_embedding.cbegin(), h_embedding.cend(), d_embedding.begin());
 
   // UMAP transform output
   thrust::device_vector<float> d_transformed(n_samples * m_embedding.numCols);
@@ -151,14 +149,14 @@ __host__ Rcpp::NumericMatrix umap_transform(Rcpp::List const& model,
     /*embedding=*/d_embedding.data().get(), /*embedding_n=*/m_embedding.numRows,
     /*params=*/params.get(), /*transformed=*/d_transformed.data().get());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<float> h_transformed(d_transformed.size());
   auto CUML4R_ANONYMOUS_VARIABLE(transformed_d2h) =
-    async_copy(stream_view.value(), d_transformed.cbegin(),
-               d_transformed.cend(), h_transformed.begin());
+    async_copy(stream, d_transformed.cbegin(), d_transformed.cend(),
+               h_transformed.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   return Rcpp::transpose(
     Rcpp::NumericMatrix(m_embedding.numCols, n_samples, h_transformed.begin()));

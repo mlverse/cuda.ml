@@ -24,15 +24,15 @@ __host__ Rcpp::List agglomerative_clustering(Rcpp::NumericMatrix const& x,
   auto const n_samples = m.numRows;
   auto const n_features = m.numCols;
 
-  auto stream_view = stream_allocator::getOrCreateStream();
+  auto const stream = stream_allocator::getOrCreateStream();
   raft::handle_t handle;
-  handle_utils::initializeHandle(handle, stream_view.value());
+  handle_utils::initializeHandle(handle, stream);
 
   // single-linkage hierarchical clustering input
   auto const& h_x = m.values;
   thrust::device_vector<float> d_x(h_x.size());
   auto CUML4R_ANONYMOUS_VARIABLE(x_h2d) =
-    async_copy(stream_view.value(), h_x.cbegin(), h_x.cend(), d_x.begin());
+    async_copy(stream, h_x.cbegin(), h_x.cend(), d_x.begin());
 
   // single-linkage hierarchical clustering output
   thrust::device_vector<int> d_labels(n_samples);
@@ -43,19 +43,18 @@ __host__ Rcpp::List agglomerative_clustering(Rcpp::NumericMatrix const& x,
     /*n_cols=*/n_features, /*n_clusters=*/n_clusters,
     /*metric=*/static_cast<ML::distance::DistanceType>(metric),
     /*children=*/d_children.data().get(), /*labels=*/d_labels.data().get(),
-    /*use_knn=*/!pairwise_conn, /*c=*/n_neighbors);
+    /*distances=*/nullptr, /*use_knn=*/!pairwise_conn, /*c=*/n_neighbors);
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   pinned_host_vector<int> h_labels(d_labels.size());
   pinned_host_vector<int> h_children(d_children.size());
-  auto CUML4R_ANONYMOUS_VARIABLE(labels_d2h) = async_copy(
-    stream_view.value(), d_labels.cbegin(), d_labels.cend(), h_labels.begin());
-  auto CUML4R_ANONYMOUS_VARIABLE(children_d2h) =
-    async_copy(stream_view.value(), d_children.cbegin(), d_children.cend(),
-               h_children.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(labels_d2h) =
+    async_copy(stream, d_labels.cbegin(), d_labels.cend(), h_labels.begin());
+  auto CUML4R_ANONYMOUS_VARIABLE(children_d2h) = async_copy(
+    stream, d_children.cbegin(), d_children.cend(), h_children.begin());
 
-  CUDA_RT_CALL(cudaStreamSynchronize(stream_view.value()));
+  CUDA_RT_CALL(cudaStreamSynchronize(stream));
 
   result["n_clusters"] = n_clusters;
   result["children"] =
