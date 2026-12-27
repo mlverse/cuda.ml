@@ -6,6 +6,11 @@
   RAPIDS 26.12, nvForest 26.12.0, and Treelite 4.8.1. The default and CPU-only
   downloads remain on RAPIDS 26.06 and Treelite 4.7.0.
 
+- When fitting random forests with cuML 26.12, you may need to retune
+  positive values of `min_impurity_decrease`. Split gains now account for
+  the fraction of training weight at each node, and MSE gains use the full
+  variance. The default threshold of zero needs no adjustment.
+
 - `cuda_ml_backend_info()` reports the selected build's versions. Once loaded,
   that build stays active in the R session even if another session changes
   the shared cache. A selected source build runs both CPU and GPU inference

@@ -24,6 +24,9 @@
 #'   supports \code{"mse"}, \code{"poisson"}, \code{"gamma"}, and
 #'   \code{"inverse_gaussian"}.
 #' @param min_impurity_decrease Minimum impurity decrease required for a split.
+#'   Starting with cuML 26.12, the decrease is weighted by the fraction of
+#'   training weight at the node. For MSE, the gain also uses the full
+#'   variance instead of half. You may need to retune positive thresholds.
 #' @param max_batch_size Maximum nodes processed in one batch. Default: 4096L.
 #' @param n_streams Number of CUDA streams used while fitting. Default: 4L.
 #' @param seed Random seed forwarded to cuML. When \code{NULL}, a seed is drawn

@@ -135,7 +135,10 @@ Classification supports \code{"gini"} and \code{"entropy"}; regression
 supports \code{"mse"}, \code{"poisson"}, \code{"gamma"}, and
 \code{"inverse_gaussian"}.}
 
-\item{min_impurity_decrease}{Minimum impurity decrease required for a split.}
+\item{min_impurity_decrease}{Minimum impurity decrease required for a split.
+Starting with cuML 26.12, the decrease is weighted by the fraction of
+training weight at the node. For MSE, the gain also uses the full
+variance instead of half. You may need to retune positive thresholds.}
 
 \item{max_batch_size}{Maximum nodes processed in one batch. Default: 4096L.}
 
