@@ -154,6 +154,36 @@ test_that("Manhattan roundoff cleanup preserves exact steps near an offset", {
   }
 })
 
+test_that("Manhattan roundoff cleanup respects distances between whole rows", {
+  b <- 2^52 + 2^28
+  x <- cbind(b + c(0, 2, 2, 2^48), c(0, 1, 3, 0))
+  # A close pair in one column can still be farther apart than a pair
+  # distinguished solely by the other column.
+  y <- cbind(b + c(0, 2, 2^48, 2^48), c(0, 0, 0, 1))
+  cases <- list(
+    x,
+    rbind(x, x[2L, ]),
+    rbind(x, x[4L, ]),
+    y,
+    rbind(y, y[4L, ]),
+    y[c(4, 2, 3, 1), ],
+    rbind(x, x[4L, ])[c(5, 3, 4, 2, 1), ],
+    cbind(b + c(0, 2, 2^48, 2^48)),
+    cbind(c(0.1 + 0.2, 0.3, 0.4, 0.4))
+  )
+  for (data in cases) {
+    for (rows in list(seq_len(nrow(data)), rev(seq_len(nrow(data))))) {
+      input <- data[rows, , drop = FALSE]
+      fit <- cuda_ml_agglomerative_clustering(input, 3L, "manhattan")
+      ref <- cutree(hclust(dist(input, "manhattan"), method = "single"), 3L)
+      expect_identical(
+        outer(fit$labels, fit$labels, "=="),
+        outer(ref, ref, "==")
+      )
+    }
+  }
+})
+
 test_that("Manhattan rescaling preserves adjacent single-precision values", {
   for (offset in c(0, 4, 20)) {
     x <- cbind(c(offset, offset + 1, 1e8, 1e8 + 8, 1.8e8))
@@ -180,6 +210,11 @@ test_that("cosine linkage handles roundoff in a constant unit coordinate", {
 })
 
 test_that("Manhattan linkage handles roundoff beside an exact duplicate", {
+  # The ratio of these two distances overflows even in double precision.
+  x <- cbind(c(0, 1e-308, 1e37, 1e37))
+  fit <- cuda_ml_agglomerative_clustering(x, metric = "manhattan")
+  expect_identical(fit$labels == fit$labels[1L], c(TRUE, TRUE, FALSE, FALSE))
+
   for (other in c(1, 0.4, 0.32)) {
     x <- cbind(c(0.1 + 0.2, 0.3, other, other))
     for (scale in c(1, 1e200, -1e-200)) {

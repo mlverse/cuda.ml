@@ -28,8 +28,9 @@
 #'   and cosine linkage, cuda.ml removes common offsets and rescales the
 #'   coordinates in double precision first. When values span a wide range,
 #'   small differences can still disappear in single precision and cause ties.
-#'   On RAPIDS 26.06, exact duplicates alongside very small nonzero distances
-#'   can also prevent the backend from constructing the minimum spanning tree.
+#'   On RAPIDS 26.06, several distances that are very small relative to the
+#'   largest distance can prevent the backend from constructing the minimum
+#'   spanning tree. This can happen even when all rows are distinct.
 #'
 #' @return A clustering object with the following attributes:
 #'   "n_clusters": The number of clusters found by the algorithm.
@@ -113,27 +114,12 @@ cuda_ml_agglomerative_clustering <- function(
     span <- pmax(bounds[2L, ] - origin, origin - bounds[1L, ])
     scale <- max(span)
     if (scale > 0) {
-      # Tiny residuals next to duplicates can break the RAPIDS 26.06
-      # spanning tree. Normalizing proportional rows can introduce them
-      # even in a constant unit coordinate.
-      float_eps <- 2^-23
-      roundoff <- 2 * .Machine$double.eps * abs(origin)
       if (metric == "cosine") {
-        tolerance <- pmin(roundoff, float_eps * scale)
+        # Normalizing proportional rows can introduce tiny residuals even
+        # in a constant unit coordinate.
+        roundoff <- 2 * .Machine$double.eps * abs(origin)
+        tolerance <- pmin(roundoff, 2^-23 * scale)
         x[sweep(abs(x), 2L, tolerance, "<=")] <- 0
-      } else {
-        # Only snap an isolated near-duplicate to the L1 endpoint. Compare
-        # it with the next distinct step in this column, so a distant
-        # observation or an unrelated feature cannot erase a nearby pair.
-        for (j in which(span > 0 & roundoff > 0)) {
-          d <- abs(x[, j])
-          first <- min(d[d > 0])
-          if (first > roundoff[j] || first == span[j]) {
-            next
-          }
-          second <- min(d[d > first])
-          if (first <= float_eps^2 * second) x[d == first, j] <- 0
-        }
       }
 
       # A power-of-two divisor preserves adjacent floats. For Manhattan
@@ -155,10 +141,8 @@ cuda_ml_agglomerative_clustering <- function(
         wide <- span > abs(origin) & step > 0
         shift <- origin
         shift[wide] <- round(origin[wide] / step[wide]) * step[wide]
-        if (any(shift != origin)) {
-          # Adding the correction before scaling can overflow a finite input.
-          x <- sweep(x, 2L, (origin - shift) / divisor, "+")
-        }
+        # Adding the correction before scaling can overflow a finite input.
+        x <- shift_manhattan_coordinates(x, (origin - shift) / divisor)
       }
     }
     # cuVS's dense linkage kernel only accepts L2. An offset of n gives
@@ -174,4 +158,49 @@ cuda_ml_agglomerative_clustering <- function(
     n_neighbors = as.integer(n_neighbors),
     n_clusters = as.integer(n_clusters)
   )
+}
+
+# On RAPIDS 26.06 two very short edges, including a possible zero edge,
+# can break the spanning tree. Preserve the order of those edges and ties.
+shift_manhattan_coordinates <- function(x, offset) {
+  shifted <- x
+  if (any(offset != 0)) {
+    shifted <- sweep(x, 2L, offset, "+")
+  }
+  float_eps <- 2^-23
+  scale <- max(abs(x))
+  if (!any(x != 0 & abs(x) <= float_eps^2 * scale)) {
+    return(shifted)
+  }
+
+  # Find whole rows that would coincide at backend precision if we
+  # ignored the small coordinates. Keep those coordinates in the fit.
+  margin <- float_eps / 16
+  small <- abs(x) <= margin * scale
+  projected <- shifted
+  projected[small] <- offset[col(x)[small]]
+  bytes <- writeBin(as.vector(projected), raw(), size = 4L)
+  projected[] <- readBin(bytes, numeric(), length(x), size = 4L)
+  shared <- duplicated(projected)
+  if (sum(shared) < 2L) {
+    return(shifted)
+  }
+
+  # The smallest remaining step bounds the distance between different
+  # projected rows. Expand close pairs by the same power of two, leaving
+  # their total displacement well below a float rounding step at that gap.
+  gap <- min(apply(projected, 2L, function(values) {
+    min(c(Inf, diff(sort(unique(values)))))
+  }))
+
+  # Scale in two steps since the ratio itself can overflow.
+  largest <- max(rowSums(abs(x) * small))
+  unit <- 2^ceiling(log2(largest))
+  target <- 2^floor(log2(margin * gap))
+  if (unit < target) {
+    paired <- shared | duplicated(projected, fromLast = TRUE)
+    adjust <- small & as.vector(paired)
+    shifted[adjust] <- offset[col(x)[adjust]] + x[adjust] / unit * target
+  }
+  shifted
 }
