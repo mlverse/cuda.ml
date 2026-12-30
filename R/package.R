@@ -58,12 +58,15 @@
 
 .onLoad <- function(libname, pkgname) {
   .cuda_ml_state$metadata <- cuda_ml_backend_metadata(pkgname)
-  .cuda_ml_state$loaded_selection <- NULL
-  symbols <- cuda_ml_native_symbols(pkgname)
-  .cuda_ml_state$native_symbols <- symbols
-  .cuda_ml_state$dll <- NULL
-  .cuda_ml_state$nvforest_cpu_dll <- NULL
+  .cuda_ml_state$native_symbols <- cuda_ml_native_symbols(pkgname)
+  dlls <- getLoadedDLLs()
+  .cuda_ml_state$dll <- dlls[["cuda.ml"]]
+  .cuda_ml_state$nvforest_cpu_dll <- dlls[["cuda.ml.nvforest"]]
   .cuda_ml_state$nvforest_cpu_symbols <- NULL
+  .cuda_ml_state$loaded_selection <- cuda_ml_resident_selection(
+    .cuda_ml_state$dll,
+    .cuda_ml_state$nvforest_cpu_dll
+  )
 
   register <- function(...) register_parsnip_models(pkgname)
   if (isNamespaceLoaded("parsnip")) {

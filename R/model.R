@@ -89,7 +89,7 @@ new_model_state <- function(payload, cls) {
   )
 }
 
-cuda_ml_validate_model_state <- function(model_state) {
+cuda_ml_restore_model_state <- function(model_state, options = list()) {
   if (!is.list(model_state)) {
     stop("A cuda.ml model state must be a list.", call. = FALSE)
   }
@@ -134,10 +134,13 @@ cuda_ml_validate_model_state <- function(model_state) {
       call. = FALSE
     )
   }
-  installed <- if (length(required) > 0L) {
-    cuda_ml_state_backend_identity()
-  } else {
-    list()
+  if (length(required) > 0L) {
+    # Another process can change the shared selection between the version
+    # check and native loading. Keep this choice until the restore returns.
+    previous <- .cuda_ml_state$restore_selection
+    .cuda_ml_state$restore_selection <- cuda_ml_backend_selection()
+    on.exit(.cuda_ml_state$restore_selection <- previous)
+    installed <- cuda_ml_state_backend_identity()
   }
   for (field in required) {
     state_value <- model_state$backend[[field]]
@@ -167,7 +170,10 @@ cuda_ml_validate_model_state <- function(model_state) {
     }
   }
 
-  invisible(model_state)
+  if (length(options) == 0L) {
+    return(cuda_ml_set_state(model_state))
+  }
+  cuda_ml_set_state_with_options(model_state, options)
 }
 
 cuda_ml_state_payload <- function(model_state, model_abi) {
@@ -406,14 +412,10 @@ cuda_ml_unserialize <- function(
     restore_options["align_bytes"] <- list(align_bytes)
   }
 
-  if (length(restore_options) == 0L) {
-    return(cuda_ml_set_state(model_state))
-  }
-  cuda_ml_set_state_with_options(model_state, restore_options)
+  cuda_ml_restore_model_state(model_state, restore_options)
 }
 
 cuda_ml_set_state <- function(model_state) {
-  cuda_ml_validate_model_state(model_state)
   UseMethod("cuda_ml_set_state")
 }
 
@@ -424,7 +426,6 @@ cuda_ml_set_state_with_options <- function(model_state, options) {
       !is.null(names(options)) &&
       all(nzchar(names(options)))
   )
-  cuda_ml_validate_model_state(model_state)
   UseMethod("cuda_ml_set_state_with_options")
 }
 

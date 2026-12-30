@@ -135,6 +135,84 @@ test_that("backend metadata does not provision or load the backend", {
   expect_false(state$value$nvforest_cpu_backend_loaded)
 })
 
+test_that("reloading the namespace preserves resident native backends", {
+  skip_if_not(run_nvforest_cpu_tests, "requires CPU nvForest inference")
+
+  result <- callr::r(
+    function(path) {
+      library(cuda.ml)
+      model <- cuda_ml_nvforest_load_model(path, device = "cpu")
+      state <- cuda_ml_serialize(model)
+      before <- cuda_ml_backend_info()
+      detach("package:cuda.ml", unload = TRUE)
+      stopifnot(!isNamespaceLoaded("cuda.ml"))
+
+      Sys.setenv(CUDA_ML_CACHE_DIR = tempfile("cuda-ml-fresh-cache-"))
+      library(cuda.ml)
+      after <- cuda_ml_backend_info()
+      restored <- cuda_ml_unserialize(state, device = "cpu")
+      list(
+        before = before,
+        after = after,
+        device = cuda_ml_nvforest_info(restored)$device
+      )
+    },
+    args = list(
+      path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+    )
+  )
+
+  fields <- c(
+    "backend",
+    "treelite_version",
+    "backend_loaded",
+    "nvforest_cpu_backend_loaded"
+  )
+  expect_identical(result$after[fields], result$before[fields])
+  expect_identical(result$device, "cpu")
+})
+
+test_that("reloading rejects a superseded downloaded backend or runtime", {
+  skip_if_not(backend_info$backend == "download")
+  locks <- c(
+    if (backend_info$nvforest_cpu_runtime_installed) "nvforest-backends",
+    if (run_gpu_tests) c("backends", "runtime")
+  )
+  skip_if_not(length(locks) > 0L, "requires a downloaded backend")
+
+  reload <- function(path, lock) {
+    lib <- tempfile("cuda-ml-private-library-")
+    dir.create(lib)
+    stopifnot(file.copy(find.package("cuda.ml"), lib, recursive = TRUE))
+    .libPaths(c(lib, .libPaths()))
+    library(cuda.ml)
+    cpu <- lock == "nvforest-backends"
+    cuda_ml_nvforest_load_model(path, device = if (cpu) "cpu" else "gpu")
+    detach("package:cuda.ml", unload = TRUE)
+    library(cuda.ml)
+    info <- cuda_ml_backend_info()
+    stopifnot(
+      if (cpu) info$nvforest_cpu_backend_loaded else info$backend_loaded
+    )
+    filename <- paste0(info$platform, if (cpu) "-nvforest-cpu" else "", ".tsv")
+    catalog <- system.file(lock, filename, package = "cuda.ml")
+    detach("package:cuda.ml", unload = TRUE)
+    stopifnot(!isNamespaceLoaded("cuda.ml"))
+
+    # Republish the same library versions with a different asset hash.
+    assets <- read.delim(catalog, colClasses = "character")
+    assets$sha256 <- strrep("0", 64L)
+    write.table(assets, catalog, quote = FALSE, sep = "\t", row.names = FALSE)
+    tryCatch(library(cuda.ml), error = conditionMessage)
+  }
+
+  path <- normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+  for (lock in locks) {
+    error <- callr::r(reload, args = list(path = path, lock = lock))
+    expect_match(error, "Restart R", fixed = TRUE, info = lock)
+  }
+})
+
 test_that("cache cleanup is scoped to cuda.ml cache generations", {
   cache <- tempfile("cuda-ml-cache-")
   sentinel <- tempfile("cuda-ml-cache-sentinel-")

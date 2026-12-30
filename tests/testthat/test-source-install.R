@@ -3,7 +3,7 @@ skip_if_not(
   "requires the native backend platform"
 )
 
-test_that("managed source installation only requires a host compiler", {
+test_that("managed installation checks the compiler without attached packages", {
   cache <- tempfile("cuda-ml-source-cache-")
 
   state <- callr::r(
@@ -25,10 +25,8 @@ test_that("managed source installation only requires a host compiler", {
           "CUML_CUDA_ARCHITECTURES"
         )
       )
-      suppressPackageStartupMessages(library(cuda.ml))
-
       error <- tryCatch(
-        cuda_ml_install(source = TRUE),
+        cuda.ml::cuda_ml_install(source = TRUE),
         error = identity
       )
       list(
@@ -36,7 +34,8 @@ test_that("managed source installation only requires a host compiler", {
         cache_exists = dir.exists(cache)
       )
     },
-    args = list(cache = cache)
+    args = list(cache = cache),
+    env = c(R_DEFAULT_PACKAGES = "NULL")
   )
 
   expect_match(state$error, "GNU C[+][+] 14 or newer")
@@ -354,21 +353,17 @@ test_that("host source installation requires explicit build inputs", {
   expect_false(state$cache_exists)
 })
 
-test_that("host source installation rejects the older download toolchain", {
-  error <- callr::r(function() {
+test_that("host source installation checks CUDA C++20 support before nvcc", {
+  errors <- callr::r(function() {
     root <- tempfile("cuda-ml-toolkit-")
     bin <- file.path(root, "bin")
     dir.create(bin, recursive = TRUE)
     writeLines(c("#!/bin/sh", "echo 14.2.0"), file.path(bin, "g++"))
     writeLines(
-      c("#!/bin/sh", "echo 'cmake version 4.5.1'"),
-      file.path(bin, "cmake")
-    )
-    writeLines(
       c("#!/bin/sh", "echo 'release 13.2, V13.2.86'"),
       file.path(bin, "nvcc")
     )
-    Sys.chmod(file.path(bin, c("g++", "cmake", "nvcc")), "0755")
+    Sys.chmod(file.path(bin, c("g++", "nvcc")), "0755")
     Sys.setenv(
       CUDA_ML_CACHE_DIR = file.path(root, "cache"),
       CUDA_HOME = root,
@@ -377,16 +372,27 @@ test_that("host source installation rejects the older download toolchain", {
       PATH = paste(bin, Sys.getenv("PATH"), sep = .Platform$path.sep)
     )
     library(cuda.ml)
-    tryCatch(
-      cuda_ml_install(
-        source = TRUE,
-        dependencies = "host",
-        architectures = "75-real"
-      ),
-      error = conditionMessage
-    )
+    check <- function(version) {
+      cmake <- file.path(bin, "cmake")
+      writeLines(c("#!/bin/sh", paste("echo cmake version", version)), cmake)
+      Sys.chmod(cmake, "0755")
+      tryCatch(
+        cuda_ml_install(
+          source = TRUE,
+          dependencies = "host",
+          architectures = "75-real"
+        ),
+        error = conditionMessage
+      )
+    }
+    c(check("3.25.1"), check("3.25.2"))
   })
-  expect_match(error, "CUDA 13.4.3 toolchain (nvcc 13.4.92)", fixed = TRUE)
+  expect_match(errors[[1L]], "CMake 3.25.2 or newer", fixed = TRUE)
+  expect_match(
+    errors[[2L]],
+    "CUDA 13.4.3 toolchain (nvcc 13.4.92)",
+    fixed = TRUE
+  )
 })
 
 test_that("an installed source backend reports its own library versions", {
@@ -417,4 +423,177 @@ test_that("changing the cache cannot relabel a loaded source model", {
   )
   expect_identical(state$backend, "source")
   expect_identical(state$versions$treelite_version, info$treelite_version)
+})
+
+test_that("replacing the source lock cannot relabel a loaded model", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  fields <- c("cuda_version", "treelite_version")
+
+  for (reload in c(FALSE, TRUE)) {
+    versions <- callr::r(
+      function(path, reload, fields) {
+        lib <- tempfile("cuda-ml-private-library-")
+        dir.create(lib)
+        stopifnot(file.copy(find.package("cuda.ml"), lib, recursive = TRUE))
+        .libPaths(c(lib, .libPaths()))
+        library(cuda.ml)
+        model <- cuda_ml_nvforest_load_model(path, device = "cpu")
+        state <- cuda_ml_serialize(model)
+        lock <- file.path(
+          lib,
+          "cuda.ml",
+          "artifacts",
+          paste0(cuda_ml_backend_info()$platform, ".tsv")
+        )
+        old <- readLines(lock)
+        if (reload) {
+          # The CUDA runtime reports only major and minor versions.
+          patched <- sub("^(# CUDA-Toolkit: .+)[.][0-9]+$", "\\1.999", old)
+          stopifnot(!identical(old, patched))
+          writeLines(patched, lock)
+          detach("package:cuda.ml", unload = TRUE)
+          library(cuda.ml)
+          old <- patched
+        }
+        updated <- sub("^# Treelite: .*", "# Treelite: 0.0.0", old)
+        stopifnot(!identical(old, updated))
+        writeLines(updated, lock)
+
+        restored <- cuda_ml_unserialize(state, device = "cpu")
+        stopifnot(cuda_ml_runtime_audit())
+        list(
+          cuda_ml_backend_info()[fields],
+          unserialize(cuda_ml_serialize(model))$backend[fields],
+          unserialize(cuda_ml_serialize(restored))$backend[fields]
+        )
+      },
+      args = list(
+        path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj")),
+        reload = reload,
+        fields = fields
+      )
+    )
+    expect_identical(versions, rep(list(info[fields]), 3L))
+  }
+})
+
+test_that("reloading rejects a source backend from another package version", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  error <- callr::r(
+    function(path) {
+      library(cuda.ml)
+      cuda_ml_nvforest_load_model(path, device = "cpu")
+      detach("package:cuda.ml", unload = TRUE)
+      stopifnot(!isNamespaceLoaded("cuda.ml"))
+
+      # Change only the installed package version, leaving symbols intact.
+      lib <- tempfile("cuda-ml-private-library-")
+      dir.create(lib)
+      stopifnot(file.copy(find.package("cuda.ml"), lib, recursive = TRUE))
+      .libPaths(c(lib, .libPaths()))
+      meta <- file.path(lib, "cuda.ml", "Meta", "package.rds")
+      pkg <- readRDS(meta)
+      pkg$DESCRIPTION["Version"] <- paste0(pkg$DESCRIPTION["Version"], ".1")
+      saveRDS(pkg, meta)
+      tryCatch(library(cuda.ml), error = conditionMessage)
+    },
+    args = list(
+      path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+    )
+  )
+  expect_match(error, "Restart R", fixed = TRUE)
+})
+
+test_that("the first restore loads the backend used to check compatibility", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  model <- cuda_ml_nvforest_load_model(
+    test_path("fixtures", "nvforest", "xgboost.ubj"),
+    device = "cpu"
+  )
+  versions <- callr::r(
+    function(state) {
+      library(cuda.ml)
+      # Expose the same source files with the default download selection.
+      original <- Sys.getenv(
+        "CUDA_ML_CACHE_DIR",
+        tools::R_user_dir("cuda.ml", "cache")
+      )
+      cache <- tempfile("cuda-ml-switched-cache-")
+      dir.create(cache)
+      stopifnot(file.symlink(
+        file.path(original, "source-backends-v1"),
+        file.path(cache, "source-backends-v1")
+      ))
+      # Switch after compatibility checks and before the first native call.
+      registerS3method("as.integer", "switch_backend", function(x, ...) {
+        Sys.setenv(CUDA_ML_CACHE_DIR = cache)
+        unclass(x)
+      })
+      restored <- cuda_ml_unserialize(
+        state,
+        device = "cpu",
+        align_bytes = structure(64L, class = "switch_backend")
+      )
+      stopifnot(identical(Sys.getenv("CUDA_ML_CACHE_DIR"), cache))
+      unserialize(cuda_ml_serialize(restored))$backend
+    },
+    args = list(state = cuda_ml_serialize(model))
+  )
+  expect_identical(versions$treelite_version, info$treelite_version)
+})
+
+test_that("CPU installation checks the selected source build's dependencies", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  skip_if_not(info$nvforest_cpu_runtime_installed)
+
+  # Keep the installed libraries intact and change only the test selection.
+  original <- Sys.getenv(
+    "CUDA_ML_CACHE_DIR",
+    tools::R_user_dir("cuda.ml", "cache")
+  )
+  cache <- tempfile("cuda-ml-source-upgrade-")
+  dir.create(cache)
+  on.exit(unlink(cache, recursive = TRUE))
+  libraries <- c("source-backends-v1", "nvforest-cpu-backends-v1")
+  stopifnot(
+    file.symlink(file.path(original, libraries), file.path(cache, libraries)),
+    file.copy(
+      file.path(original, "backend-selection-v1"),
+      cache,
+      recursive = TRUE
+    )
+  )
+  install <- function(path) {
+    library(cuda.ml)
+    before <- cuda_ml_backend_info()
+    stopifnot(before$backend == "source", before$runtime_installed)
+    cuda_ml_install(device = "cpu")
+    cuda_ml_nvforest_load_model(path, device = "cpu")
+    cuda_ml_backend_info()$backend
+  }
+  args <- list(
+    path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+  )
+  env <- c(CUDA_ML_CACHE_DIR = cache)
+  expect_identical(callr::r(install, args = args, env = env), "source")
+
+  # Shadow a linked library to simulate a broken host RAPIDS installation.
+  file.create(file.path(cache, "libcuml.so"))
+  env["LD_LIBRARY_PATH"] <- paste(
+    cache,
+    Sys.getenv("LD_LIBRARY_PATH"),
+    sep = ":"
+  )
+  audit_error <- callr::r(
+    function() {
+      tryCatch(cuda.ml::cuda_ml_runtime_audit(), error = conditionMessage)
+    },
+    env = env
+  )
+  expect_match(audit_error, "libcuml.so", fixed = TRUE)
+  expect_identical(callr::r(install, args = args, env = env), "download")
 })

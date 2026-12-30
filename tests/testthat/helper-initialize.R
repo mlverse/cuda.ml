@@ -46,6 +46,9 @@ run_gpu_tests <- !identical(Sys.getenv("CUDA_ML_GPU_TESTS"), "false") &&
   backend_info$backend_available &&
   backend_info$runtime_installed
 run_multi_gpu_tests <- run_gpu_tests && visible_gpu_count >= 2L
+run_nvforest_cpu_tests <- backend_info$runtime_installed ||
+  (backend_info$backend == "download" &&
+    backend_info$nvforest_cpu_runtime_installed)
 
 if (run_gpu_tests) {
   library(reticulate)

@@ -15,7 +15,7 @@ cuml_artifact_metadata <- function(
   matches <- regexec(pattern, lines)
   values <- regmatches(lines, matches)
   stopifnot(length(values) > 0L, all(lengths(values) == 3L))
-  metadata <- setNames(
+  metadata <- stats::setNames(
     vapply(values, `[[`, character(1), 3L),
     vapply(values, `[[`, character(1), 2L)
   )

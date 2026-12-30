@@ -1,6 +1,8 @@
 # A source build can target a newer release than the published backends.
 cuda_ml_source_versions <- function() {
-  cuda_ml_source_build_tools()$cuml_backend_versions()
+  # An in-place package update can replace the lock while the DLL is in use.
+  .cuda_ml_state$loaded_selection$versions %||%
+    cuda_ml_source_build_tools()$cuml_backend_versions()
 }
 
 cuda_ml_source_cuda_libdir <- function(cuda_home, version) {
@@ -228,7 +230,9 @@ cuda_ml_source_compiler <- function(path) {
 cuda_ml_source_cmake <- function(path = unname(Sys.which("cmake"))) {
   stopifnot(is.character(path), length(path) == 1L, !is.na(path))
   cmake <- path
-  cmake_version <- cuda_ml_source_build_tools()$cuml_executable_version(
+  tools <- cuda_ml_source_build_tools()
+  minimum <- tools$cuda_ml_min_cmake_version
+  cmake_version <- tools$cuml_executable_version(
     cmake,
     "--version",
     "^cmake version ([0-9]+[.][0-9]+[.][0-9]+)$"
@@ -236,9 +240,14 @@ cuda_ml_source_cmake <- function(path = unname(Sys.which("cmake"))) {
   if (
     !nzchar(cmake) ||
       is.na(cmake_version) ||
-      base::package_version(cmake_version) < base::package_version("3.21.1")
+      numeric_version(cmake_version) < minimum
   ) {
-    stop("A source installation requires CMake 3.21.1 or newer.", call. = FALSE)
+    stop(
+      "A source installation requires CMake ",
+      minimum,
+      " or newer.",
+      call. = FALSE
+    )
   }
   list(
     path = normalizePath(cmake, mustWork = TRUE),
@@ -455,11 +464,16 @@ cuda_ml_source_backend_path <- function(source_hash) {
   )
 }
 
-cuda_ml_source_backend_complete <- function(path, source_hash, audit = FALSE) {
+cuda_ml_source_backend_complete <- function(
+  path,
+  source_hash,
+  audit = FALSE,
+  probe = FALSE,
+  versions = cuda_ml_source_versions()
+) {
   backend <- file.path(path, "lib", paste0("cuda.ml", .Platform$dynlib.ext))
   inventory <- file.path(path, "inventory.tsv")
   metadata <- cuda_ml_complete_metadata(path)
-  versions <- cuda_ml_source_versions()
   fields <- c(
     "Schema",
     "Source-SHA256",
@@ -493,6 +507,10 @@ cuda_ml_source_backend_complete <- function(path, source_hash, audit = FALSE) {
   ) {
     return(FALSE)
   }
+  # Host libraries can disappear independently of the cached source build.
+  if (probe && !cuda_ml_probe_backend(backend, versions, require_load = FALSE)) {
+    return(FALSE)
+  }
   !audit || identical(
     cuda_ml_hash_file(backend),
     unname(metadata[["Backend-SHA256"]])
@@ -511,8 +529,10 @@ cuda_ml_backend_selection_path <- function() {
 cuda_ml_backend_selection <- function() {
   # Another session can change the shared cache selection. Model state must
   # describe the libraries that actually loaded in this R process.
-  if (!is.null(.cuda_ml_state$loaded_selection)) {
-    return(.cuda_ml_state$loaded_selection)
+  selection <- .cuda_ml_state$loaded_selection %||%
+    .cuda_ml_state$restore_selection
+  if (!is.null(selection)) {
+    return(selection)
   }
   path <- cuda_ml_backend_selection_path()
   if (!file.exists(path)) {

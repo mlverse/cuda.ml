@@ -19,8 +19,9 @@ and should consist of numeric values only.}
 \item{n_clusters}{The number of clusters to find. Default: 2L.}
 
 \item{metric}{Metric used for linkage computation. Must be one of
-\{"euclidean", "l1", "l2", "manhattan", "cosine"\}. With "knn"
-connectivity, use "euclidean" or its alias "l2". The backend uses
+\{"euclidean", "l1", "l2", "manhattan", "cosine"\}. Cosine distance
+requires a nonzero vector in every row of \code{x}. "knn"
+connectivity requires "euclidean" or its alias "l2". The backend uses
 Euclidean distances to join disconnected components. Default: "euclidean".}
 
 \item{connectivity}{The type of connectivity matrix to compute. Must be one
@@ -52,6 +53,15 @@ merged to form node \code{(nrow(x) + i)} in the \code{i}-th iteration.
 \description{
 Recursively merge the pair of clusters that minimally increases a given
 linkage distance.
+}
+\details{
+The backend computes distances in single precision. For Manhattan
+and cosine linkage, cuda.ml removes common offsets and rescales the
+coordinates in double precision first. When values span a wide range,
+small differences can still disappear in single precision and cause ties.
+On RAPIDS 26.06, several distances that are very small relative to the
+largest distance can prevent the backend from constructing the minimum
+spanning tree. This can happen even when all rows are distinct.
 }
 \examples{
 

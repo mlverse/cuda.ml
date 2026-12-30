@@ -1913,6 +1913,61 @@ cuda_ml_prepare_nvforest_cpu_backend <- function() {
   backend_path
 }
 
+cuda_ml_resident_selection <- function(dll, cpu_dll) {
+  if (is.null(dll) && is.null(cpu_dll)) {
+    return(NULL)
+  }
+
+  # Manually loaded DLLs survive unloadNamespace(). Identify the build
+  # from the resident library's own cache, even if the selection changed.
+  selected <- list(backend = "download", source_hash = NULL)
+  valid <- TRUE
+  if (!is.null(dll)) {
+    path <- dirname(dirname(dll[["path"]]))
+    marker <- cuda_ml_complete_metadata(path)
+    versions <- .cuda_ml_state$metadata
+    if ("Source-SHA256" %in% names(marker)) {
+      # The package lock may have changed since this library was loaded.
+      # Only its build marker records the CUDA toolkit patch version.
+      versions <- marker[c("CUDA", "RAPIDS", "nvForest", "Treelite")]
+      selected <- list(
+        backend = "source",
+        source_hash = unname(marker[["Source-SHA256"]]),
+        versions = versions
+      )
+      valid <- cuda_ml_source_backend_complete(
+        path,
+        selected$source_hash,
+        versions = versions
+      )
+    } else {
+      # Downloads can be rebuilt without changing the registered versions.
+      valid <- cuda_ml_backend_complete(
+        path,
+        cuda_ml_runtime_identity(),
+        cuda_ml_backend_identity()
+      )
+    }
+    valid <- valid && cuda_ml_backend_registration_valid(dll, versions)
+  }
+  if (!is.null(cpu_dll)) {
+    valid <- valid &&
+      selected$backend == "download" &&
+      cuda_ml_nvforest_cpu_backend_complete(
+        dirname(dirname(cpu_dll[["path"]])),
+        cuda_ml_nvforest_cpu_backend_identity()
+      ) &&
+      cuda_ml_nvforest_cpu_registration_valid(cpu_dll)
+  }
+  if (!valid) {
+    stop(
+      "A loaded backend is incompatible with this cuda.ml installation. Restart R.",
+      call. = FALSE
+    )
+  }
+  selected
+}
+
 cuda_ml_require_backend <- function() {
   if (!is.null(.cuda_ml_state$dll)) {
     return(.cuda_ml_state$dll)
@@ -1931,7 +1986,8 @@ cuda_ml_require_backend <- function() {
         call. = FALSE
       )
     }
-    dll <- cuda_ml_load_backend(backend_path, cuda_ml_source_versions())
+    selection$versions <- cuda_ml_source_versions()
+    dll <- cuda_ml_load_backend(backend_path, selection$versions)
     .cuda_ml_state$dll <- dll
     .cuda_ml_state$loaded_selection <- selection
     return(dll)
@@ -2014,6 +2070,22 @@ cuda_ml_nvforest_cpu_symbol <- function(name) {
   symbol
 }
 
+cuda_ml_probe_backend <- function(backend, metadata, require_load = TRUE) {
+  # Unloading an R DLL can leave its CUDA dependencies resident. Run the
+  # current validator in a fresh process without loading another copy of
+  # cuda.ml, which can be a different version during development.
+  callr::r(
+    cuda_ml_backend_registration_valid,
+    args = list(
+      dll = backend,
+      metadata = metadata,
+      symbols = .cuda_ml_state$native_symbols,
+      require_load = require_load
+    ),
+    user_profile = FALSE
+  )
+}
+
 cuda_ml_load_backend <- function(
   runtime_dir,
   metadata = .cuda_ml_state$metadata,
@@ -2025,19 +2097,7 @@ cuda_ml_load_backend <- function(
     paste0("cuda.ml", .Platform$dynlib.ext)
   )
   if (probe) {
-    # Unloading an R DLL can leave its CUDA dependencies resident. Run the
-    # current validator in a fresh process without loading another copy of
-    # cuda.ml, which can be a different version during development.
-    valid <- callr::r(
-      cuda_ml_backend_registration_valid,
-      args = list(
-        dll = backend,
-        metadata = metadata,
-        symbols = .cuda_ml_state$native_symbols
-      ),
-      user_profile = FALSE
-    )
-    if (valid) return(invisible(TRUE))
+    if (cuda_ml_probe_backend(backend, metadata)) return(invisible(TRUE))
   } else {
     dll <- dyn.load(backend, local = FALSE, now = TRUE)
     if (cuda_ml_backend_registration_valid(dll, metadata)) {
@@ -2071,11 +2131,18 @@ cuda_ml_load_nvforest_cpu_backend <- function(runtime_dir) {
 cuda_ml_backend_registration_valid <- function(
   dll,
   metadata = .cuda_ml_state$metadata,
-  symbols = .cuda_ml_state$native_symbols
+  symbols = .cuda_ml_state$native_symbols,
+  require_load = TRUE
 ) {
   if (is.character(dll)) {
     loadNamespace("Rcpp")
-    dll <- dyn.load(dll, local = FALSE, now = TRUE)
+    # Only CPU installation can replace a source build that fails to load.
+    # Audits and post-build checks need the original loader diagnostic.
+    dll <- tryCatch(
+      dyn.load(dll, local = FALSE, now = TRUE),
+      error = if (require_load) stop else function(e) NULL
+    )
+    if (is.null(dll)) return(FALSE)
   }
   tryCatch(
     {
@@ -2236,7 +2303,9 @@ cuda_ml_nvforest_cpu_registration_valid <- function(dll) {
 #' \code{CUDA_ML_CXX} to override this discovery.
 #'
 #' The selected source backend handles both CPU and GPU inference, even when
-#' the separate CPU backend is installed. Forest states require the same
+#' the separate CPU backend is installed. If the selected source build can
+#' no longer load, \code{cuda_ml_install(device = "cpu")} selects the
+#' prebuilt backend in a fresh session. Forest states require the same
 #' Treelite version for training and restoration. To use the prebuilt
 #' backends again, start a fresh R session and run \code{cuda_ml_install()}.
 #'
@@ -2254,7 +2323,7 @@ cuda_ml_nvforest_cpu_registration_valid <- function(dll) {
 #' 26.12 (cuML, cuVS, KvikIO, RAFT, RMM, and nvForest), Treelite 4.8.1
 #' headers, and \code{lib/libtreelite_static.a}. Set
 #' \code{CUML_CUDA_ARCHITECTURES} to an explicit CMake CUDA architecture
-#' list and \code{CUDA_ML_CXX} to GNU C++ 14 or newer. CMake 3.21.1 or
+#' list and \code{CUDA_ML_CXX} to GNU C++ 14 or newer. CMake 3.25.2 or
 #' newer must be on \code{PATH}.
 #'
 #' @examples
@@ -2320,6 +2389,20 @@ cuda_ml_install <- function(
     lock <- cuda_ml_acquire_lock("cache-install")
     on.exit(filelock::unlock(lock), add = TRUE)
     cuda_ml_prepare_nvforest_cpu_backend()
+    selected <- cuda_ml_backend_selection()
+    if (
+      is.null(.cuda_ml_state$loaded_selection) && selected$backend == "source"
+    ) {
+      path <- cuda_ml_source_backend_path(selected$source_hash)
+      usable <- cuda_ml_source_backend_complete(
+        path,
+        selected$source_hash,
+        probe = TRUE
+      )
+      if (!usable) {
+        cuda_ml_write_backend_selection("download")
+      }
+    }
     return(invisible(TRUE))
   }
 

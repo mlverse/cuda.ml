@@ -377,7 +377,7 @@ cuda_ml_set_state.cuda_ml_svc_ovr_model_state <- function(model_state) {
   new_model(
     cls = c("cuda_ml_svc_ovr", "cuda_ml_svm"),
     mode = "classification",
-    xptr = lapply(payload$ovr_model_states, function(x) cuda_ml_set_state(x)),
+    xptr = lapply(payload$ovr_model_states, cuda_ml_restore_model_state),
     multiclass = TRUE,
     blueprint = payload$blueprint
   )

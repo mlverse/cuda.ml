@@ -154,6 +154,45 @@ test_that("the CPU-only nvForest backend can be installed independently", {
   )
 })
 
+test_that("CPU installation replaces a stale source selection", {
+  skip_if_not(
+    identical(Sys.getenv("CUDA_ML_CPU_RUNTIME_TESTS"), "true"),
+    "set CUDA_ML_CPU_RUNTIME_TESTS=true to exercise the CPU runtime"
+  )
+  skip_if_not(cuda_ml_backend_info()$nvforest_cpu_backend_available)
+
+  result <- callr::r(
+    function(path) {
+      cache <- tempfile("cuda-ml-upgrade-")
+      Sys.setenv(CUDA_ML_CACHE_DIR = cache)
+      library(cuda.ml)
+      info <- cuda_ml_backend_info()
+      # A previous package version selected a build we can no longer use.
+      selection <- file.path(cache, "backend-selection-v1", info$platform)
+      dir.create(selection, recursive = TRUE)
+      writeLines(
+        c(
+          "Schema: 1",
+          "Backend: source",
+          paste0("Source-SHA256: ", strrep("0", 64L))
+        ),
+        file.path(selection, paste0("r-", info$r_version, ".dcf"))
+      )
+      before <- cuda_ml_backend_info()
+      stopifnot(before$backend == "source", !before$runtime_installed)
+      cuda_ml_install(device = "cpu")
+      cuda_ml_nvforest_load_model(path, device = "cpu")
+      cuda_ml_backend_info()
+    },
+    args = list(
+      path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+    )
+  )
+  expect_identical(result$backend, "download")
+  expect_true(result$nvforest_cpu_backend_loaded)
+  expect_false(result$backend_loaded)
+})
+
 test_that("the CPU-only nvForest backend passes an explicit audit", {
   skip_if_not(
     cuda_ml_backend_info()$nvforest_cpu_runtime_installed,
