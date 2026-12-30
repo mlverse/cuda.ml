@@ -107,6 +107,14 @@ test_that("Manhattan centering stays finite near the largest double", {
   expect_identical(fit$labels == fit$labels[1L], c(TRUE, TRUE, TRUE, FALSE))
 })
 
+test_that("Manhattan scaling retains small values across a wide range", {
+  x <- cbind(c(0, 9e-30, 1e-29, 1e20, 2e20))
+  for (scale in c(1, 1e200, -1e-200)) {
+    fit <- cuda_ml_agglomerative_clustering(x * scale, 4L, "manhattan")
+    expect_identical(which(fit$labels == fit$labels[2L]), c(2L, 3L))
+  }
+})
+
 test_that("Manhattan linkage keeps distinct steps just above a large offset", {
   x <- cbind(1e16 + c(0, 4, 6, 1e9))
   fit <- cuda_ml_agglomerative_clustering(

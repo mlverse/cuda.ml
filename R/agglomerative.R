@@ -117,10 +117,15 @@ cuda_ml_agglomerative_clustering <- function(
       tolerance <- pmin(2 * .Machine$double.eps * abs(origin), limit * scale)
       x[sweep(abs(x), 2L, tolerance, "<=")] <- 0
 
-      # A power of two changes only the exponent, preserving adjacent
-      # floats. log2(double.xmax) rounds up to the first overflowing power.
-      exponent <- min(floor(log2(scale)), .Machine$double.max.exp - 1L)
-      divisor <- 2^exponent
+      # A power-of-two divisor preserves adjacent floats. For Manhattan
+      # distances, put the largest coordinate below 2^126 / ncol(x).
+      # The sum of absolute differences then fits below 2^127, leaving
+      # room for rounding and the spanning tree's tie-breaking adjustment.
+      exponent <- floor(log2(scale))
+      if (distance == 3L) {
+        exponent <- exponent - 125 + ceiling(log2(ncol(x)))
+      }
+      divisor <- 2^max(exponent, .Machine$double.min.exp)
       x <- x / divisor
 
       if (distance == 3L) {
