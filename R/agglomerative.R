@@ -134,15 +134,9 @@ cuda_ml_agglomerative_clustering <- function(
       x <- x / divisor
 
       if (distance == 3L) {
-        # Subtracting floats within a factor of two is exact. For wider
-        # ranges, align the shift to a float step at the far end so that
-        # subtracting half a step cannot collapse adjacent floats.
-        step <- 2^(floor(log2(span)) - 23)
-        wide <- span > abs(origin) & step > 0
-        shift <- origin
-        shift[wide] <- round(origin[wide] / step[wide]) * step[wide]
         # Adding the correction before scaling can overflow a finite input.
-        x <- shift_manhattan_coordinates(x, (origin - shift) / divisor)
+        offset <- manhattan_centering_offset(origin, span)
+        x <- shift_manhattan_coordinates(x, offset / divisor)
       }
     }
     # cuVS's dense linkage kernel only accepts L2. An offset of n gives
@@ -158,6 +152,17 @@ cuda_ml_agglomerative_clustering <- function(
     n_neighbors = as.integer(n_neighbors),
     n_clusters = as.integer(n_clusters)
   )
+}
+
+# Subtracting floats within a factor of two is exact. For wider ranges,
+# align the shift to a float step at the far end so that subtracting half
+# a step cannot collapse adjacent floats.
+manhattan_centering_offset <- function(origin, span) {
+  step <- 2^(floor(log2(span)) - 23)
+  wide <- span > abs(origin) & step > 0
+  shift <- origin
+  shift[wide] <- round(origin[wide] / step[wide]) * step[wide]
+  origin - shift
 }
 
 # On RAPIDS 26.06 two very short edges, including a possible zero edge,
@@ -193,14 +198,23 @@ shift_manhattan_coordinates <- function(x, offset) {
     min(c(Inf, diff(sort(unique(values)))))
   }))
 
+  # L1 sums differences across columns. Give the small coordinates their
+  # own columns and align them at their own scale. Adding the original
+  # offset after expansion can round distinct values to the same float.
+  residual <- x * small
+  span <- apply(abs(residual), 2L, max)
+  correction <- manhattan_centering_offset(offset, span)
+  residual[small] <- residual[small] + correction[col(x)[small]]
+
   # Scale in two steps since the ratio itself can overflow.
-  largest <- max(rowSums(abs(x) * small))
+  largest <- max(rowSums(abs(residual)))
   unit <- 2^ceiling(log2(largest))
   target <- 2^floor(log2(margin * gap))
-  if (unit < target) {
-    paired <- shared | duplicated(projected, fromLast = TRUE)
-    adjust <- small & as.vector(paired)
-    shifted[adjust] <- offset[col(x)[adjust]] + x[adjust] / unit * target
+  if (unit >= target) {
+    return(shifted)
   }
-  shifted
+  paired <- shared | duplicated(projected, fromLast = TRUE)
+  shifted[paired, ] <- projected[paired, ]
+  residual[!paired, ] <- 0
+  cbind(shifted, residual[, span > 0, drop = FALSE] / unit * target)
 }

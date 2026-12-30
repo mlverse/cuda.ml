@@ -192,6 +192,23 @@ test_that("Manhattan rescaling preserves adjacent single-precision values", {
   }
 })
 
+test_that("Manhattan linkage keeps adjacent floats distinct near short edges", {
+  e <- 2^-23
+  # Adding the original offset after expansion can merge the first pair.
+  # At a smaller offset, subtracting it can have the same effect.
+  for (first in list(
+    c(1.875, 1.875 + e, 1.5 + e, 1.5 + e, 2^28),
+    c(1.875, 1.875 + e, 0.5 + e / 2, 0.5 + e / 2, 2^30)
+  )) {
+    x <- cbind(first, e * c(0, 1 / 4, 0, 1 / 2, 0))
+    # Rows 3 and 4 are e/2 apart. Rows 1 and 2 are 5e/4 apart.
+    for (sign in c(1, -1)) {
+      fit <- cuda_ml_agglomerative_clustering(sign * x, 4L, "manhattan")
+      expect_identical(which(fit$labels == fit$labels[3L]), c(3L, 4L))
+    }
+  }
+})
+
 test_that("cosine linkage groups proportional vectors", {
   x <- cbind(1, 0.3 + c(0, 1, 0, 1)) * c(1, 1, 3, 7)
   fit <- cuda_ml_agglomerative_clustering(x, n_clusters = 2L, metric = "cosine")
