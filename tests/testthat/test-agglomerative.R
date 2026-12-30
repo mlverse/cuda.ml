@@ -144,6 +144,16 @@ test_that("Manhattan linkage keeps distinct steps just above a large offset", {
   expect_identical(which(fit$labels == fit$labels[2L]), c(2L, 3L))
 })
 
+test_that("Manhattan roundoff cleanup preserves exact steps near an offset", {
+  x <- cbind(2^52 + c(0, 2, 3, 4), c(0, 2, 3, 2^47))
+  for (data in list(x, cbind(2^52 + c(0, 2, 3, 2^47)))) {
+    for (input in list(data, rbind(data, data[4L, ]))) {
+      fit <- cuda_ml_agglomerative_clustering(input, 3L, "manhattan")
+      expect_identical(which(fit$labels == fit$labels[2L]), c(2L, 3L))
+    }
+  }
+})
+
 test_that("Manhattan rescaling preserves adjacent single-precision values", {
   for (offset in c(0, 4, 20)) {
     x <- cbind(c(offset, offset + 1, 1e8, 1e8 + 8, 1.8e8))
@@ -180,6 +190,11 @@ test_that("Manhattan linkage handles roundoff beside an exact duplicate", {
       )
     }
   }
+
+  # These last two rows coincide only after conversion to single precision.
+  x <- cbind(c(0.1 + 0.2, 0.3, 0.4, 0.4 + .Machine$double.eps))
+  fit <- cuda_ml_agglomerative_clustering(x, metric = "manhattan")
+  expect_identical(fit$labels == fit$labels[1L], c(TRUE, TRUE, FALSE, FALSE))
 
   # The same difference is meaningful when the entire range is tiny.
   x <- cbind(c(0.1 + 0.2, 0.3, rep(0.3 + .Machine$double.eps, 2)))

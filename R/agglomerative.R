@@ -110,15 +110,31 @@ cuda_ml_agglomerative_clustering <- function(
       pmin(pmax(0, bounds[1L, ]), bounds[2L, ])
     }
     x <- sweep(x, 2L, origin, "-")
-    scale <- max(abs(x))
+    span <- pmax(bounds[2L, ] - origin, origin - bounds[1L, ])
+    scale <- max(span)
     if (scale > 0) {
-      # RAPIDS 26.06 breaks ties by perturbing weights within the smallest
-      # gap. Drop operand roundoff only below a squared float spacing in
-      # normalized edge weights. Only cosine squares coordinate differences.
+      # Tiny residuals next to duplicates can break the RAPIDS 26.06
+      # spanning tree. Normalizing proportional rows can introduce them
+      # even in a constant unit coordinate.
       float_eps <- 2^-23
-      limit <- if (metric == "cosine") float_eps else float_eps^2
-      tolerance <- pmin(2 * .Machine$double.eps * abs(origin), limit * scale)
-      x[sweep(abs(x), 2L, tolerance, "<=")] <- 0
+      roundoff <- 2 * .Machine$double.eps * abs(origin)
+      if (metric == "cosine") {
+        tolerance <- pmin(roundoff, float_eps * scale)
+        x[sweep(abs(x), 2L, tolerance, "<=")] <- 0
+      } else {
+        # Only snap an isolated near-duplicate to the L1 endpoint. Compare
+        # it with the next distinct step in this column, so a distant
+        # observation or an unrelated feature cannot erase a nearby pair.
+        for (j in which(span > 0 & roundoff > 0)) {
+          d <- abs(x[, j])
+          first <- min(d[d > 0])
+          if (first > roundoff[j] || first == span[j]) {
+            next
+          }
+          second <- min(d[d > first])
+          if (first <= float_eps^2 * second) x[d == first, j] <- 0
+        }
+      }
 
       # A power-of-two divisor preserves adjacent floats. For Manhattan
       # distances, put the largest coordinate below 2^126 / ncol(x).
@@ -135,7 +151,6 @@ cuda_ml_agglomerative_clustering <- function(
         # Subtracting floats within a factor of two is exact. For wider
         # ranges, align the shift to a float step at the far end so that
         # subtracting half a step cannot collapse adjacent floats.
-        span <- pmax(bounds[2L, ] - origin, origin - bounds[1L, ])
         step <- 2^(floor(log2(span)) - 23)
         wide <- span > abs(origin) & step > 0
         shift <- origin
