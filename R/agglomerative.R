@@ -117,6 +117,12 @@ cuda_ml_agglomerative_clustering <- function(
       tolerance <- pmin(2 * .Machine$double.eps * abs(origin), limit * scale)
       x[sweep(abs(x), 2L, tolerance, "<=")] <- 0
 
+      # A power of two changes only the exponent, preserving adjacent
+      # floats. log2(double.xmax) rounds up to the first overflowing power.
+      exponent <- min(floor(log2(scale)), .Machine$double.max.exp - 1L)
+      divisor <- 2^exponent
+      x <- x / divisor
+
       if (distance == 3L) {
         # Subtracting floats within a factor of two is exact. For wider
         # ranges, align the shift to a float step at the far end so that
@@ -127,14 +133,10 @@ cuda_ml_agglomerative_clustering <- function(
         shift <- origin
         shift[wide] <- round(origin[wide] / step[wide]) * step[wide]
         if (any(shift != origin)) {
-          x <- sweep(x, 2L, origin - shift, "+")
+          # Adding the correction before scaling can overflow a finite input.
+          x <- sweep(x, 2L, (origin - shift) / divisor, "+")
         }
       }
-
-      # A power of two changes only the exponent, preserving adjacent
-      # floats. log2(double.xmax) rounds up to the first overflowing power.
-      exponent <- min(floor(log2(scale)), .Machine$double.max.exp - 1L)
-      x <- x / 2^exponent
     }
   }
 

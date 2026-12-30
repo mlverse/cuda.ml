@@ -101,6 +101,12 @@ test_that("Manhattan linkage retains nearby points alongside distant ones", {
   }
 })
 
+test_that("Manhattan centering stays finite near the largest double", {
+  x <- cbind(c(3 * 2^970, 2^1020, 2^1022, .Machine$double.xmax))
+  fit <- cuda_ml_agglomerative_clustering(x, 2L, "manhattan")
+  expect_identical(fit$labels == fit$labels[1L], c(TRUE, TRUE, TRUE, FALSE))
+})
+
 test_that("Manhattan linkage keeps distinct steps just above a large offset", {
   x <- cbind(1e16 + c(0, 4, 6, 1e9))
   fit <- cuda_ml_agglomerative_clustering(
