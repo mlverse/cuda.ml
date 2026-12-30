@@ -78,8 +78,8 @@ test_that("Manhattan linkage preserves small differences at large offsets", {
 })
 
 test_that("Manhattan linkage is invariant to a common positive scale", {
-  x <- matrix(c(0, 1, 30, 31), ncol = 1)
-  for (scale in c(1e-50, 1e50)) {
+  x <- cbind(c(0, 1, 30, 31) / 31)
+  for (scale in c(1e-50, 1e50, .Machine$double.xmax)) {
     fit <- cuda_ml_agglomerative_clustering(
       x * scale,
       n_clusters = 2L,
@@ -109,6 +109,14 @@ test_that("Manhattan linkage keeps distinct steps just above a large offset", {
     metric = "manhattan"
   )
   expect_identical(which(fit$labels == fit$labels[2L]), c(2L, 3L))
+})
+
+test_that("Manhattan rescaling preserves adjacent single-precision values", {
+  for (offset in c(0, 4, 20)) {
+    x <- cbind(c(offset, offset + 1, 1e8, 1e8 + 8, 1.8e8))
+    fit <- cuda_ml_agglomerative_clustering(x, 4L, "manhattan")
+    expect_identical(which(fit$labels == fit$labels[1L]), c(1L, 2L))
+  }
 })
 
 test_that("cosine linkage groups proportional vectors", {
