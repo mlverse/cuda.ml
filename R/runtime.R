@@ -1935,6 +1935,11 @@ cuda_ml_resident_selection <- function(dll, cpu_dll) {
         source_hash = unname(marker[["Source-SHA256"]]),
         versions = versions
       )
+      valid <- cuda_ml_source_backend_complete(
+        path,
+        selected$source_hash,
+        versions = versions
+      )
     } else {
       # Downloads can be rebuilt without changing the registered versions.
       valid <- cuda_ml_backend_complete(

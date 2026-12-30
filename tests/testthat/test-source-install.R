@@ -478,6 +478,34 @@ test_that("replacing the source lock cannot relabel a loaded model", {
   }
 })
 
+test_that("reloading rejects a source backend from another package version", {
+  info <- cuda_ml_backend_info()
+  skip_if_not(info$backend == "source" && info$runtime_installed)
+  error <- callr::r(
+    function(path) {
+      library(cuda.ml)
+      cuda_ml_nvforest_load_model(path, device = "cpu")
+      detach("package:cuda.ml", unload = TRUE)
+      stopifnot(!isNamespaceLoaded("cuda.ml"))
+
+      # Change only the installed package version, leaving symbols intact.
+      lib <- tempfile("cuda-ml-private-library-")
+      dir.create(lib)
+      stopifnot(file.copy(find.package("cuda.ml"), lib, recursive = TRUE))
+      .libPaths(c(lib, .libPaths()))
+      meta <- file.path(lib, "cuda.ml", "Meta", "package.rds")
+      pkg <- readRDS(meta)
+      pkg$DESCRIPTION["Version"] <- paste0(pkg$DESCRIPTION["Version"], ".1")
+      saveRDS(pkg, meta)
+      tryCatch(library(cuda.ml), error = conditionMessage)
+    },
+    args = list(
+      path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj"))
+    )
+  )
+  expect_match(error, "Restart R", fixed = TRUE)
+})
+
 test_that("the first restore loads the backend used to check compatibility", {
   info <- cuda_ml_backend_info()
   skip_if_not(info$backend == "source" && info$runtime_installed)

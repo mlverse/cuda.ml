@@ -468,12 +468,12 @@ cuda_ml_source_backend_complete <- function(
   path,
   source_hash,
   audit = FALSE,
-  probe = FALSE
+  probe = FALSE,
+  versions = cuda_ml_source_versions()
 ) {
   backend <- file.path(path, "lib", paste0("cuda.ml", .Platform$dynlib.ext))
   inventory <- file.path(path, "inventory.tsv")
   metadata <- cuda_ml_complete_metadata(path)
-  versions <- cuda_ml_source_versions()
   fields <- c(
     "Schema",
     "Source-SHA256",
