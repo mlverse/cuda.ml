@@ -101,6 +101,16 @@ test_that("Manhattan linkage retains nearby points alongside distant ones", {
   }
 })
 
+test_that("Manhattan linkage keeps distinct steps just above a large offset", {
+  x <- cbind(1e16 + c(0, 4, 6, 1e9))
+  fit <- cuda_ml_agglomerative_clustering(
+    x,
+    n_clusters = 3L,
+    metric = "manhattan"
+  )
+  expect_identical(which(fit$labels == fit$labels[2L]), c(2L, 3L))
+})
+
 test_that("cosine linkage groups proportional vectors", {
   x <- cbind(1, 0.3 + c(0, 1, 0, 1)) * c(1, 1, 3, 7)
   fit <- cuda_ml_agglomerative_clustering(x, n_clusters = 2L, metric = "cosine")
@@ -108,23 +118,30 @@ test_that("cosine linkage groups proportional vectors", {
 })
 
 test_that("cosine linkage handles roundoff in a constant unit coordinate", {
-  x <- cbind(1, c(1.3, -1.3, 1.3, -1.3)) * c(1, 1, 7, 1)
-  cosine <- cuda_ml_agglomerative_clustering(x, metric = "cosine")
-  expect_identical(
-    cosine$labels == cosine$labels[1L],
-    c(TRUE, FALSE, TRUE, FALSE)
+  inputs <- list(
+    cbind(1, c(1.3, -1.3, 1.3, -1.3)) * c(1, 1, 7, 1),
+    cbind(1, 0.7, c(0.05, -0.05, 0.05, -0.05)) * 1:4
   )
+  for (x in inputs) {
+    fit <- cuda_ml_agglomerative_clustering(x, metric = "cosine")
+    expect_identical(fit$labels == fit$labels[1L], c(TRUE, FALSE, TRUE, FALSE))
+  }
 })
 
 test_that("Manhattan linkage handles roundoff beside an exact duplicate", {
-  x <- cbind(c(0.1 + 0.2, 0.3, 1, 1))
-  for (scale in c(1, 1e200, -1e-200)) {
-    fit <- cuda_ml_agglomerative_clustering(x * scale, metric = "manhattan")
-    expect_identical(fit$labels == fit$labels[1L], c(TRUE, TRUE, FALSE, FALSE))
+  for (other in c(1, 0.4, 0.32)) {
+    x <- cbind(c(0.1 + 0.2, 0.3, other, other))
+    for (scale in c(1, 1e200, -1e-200)) {
+      fit <- cuda_ml_agglomerative_clustering(x * scale, metric = "manhattan")
+      expect_identical(
+        fit$labels == fit$labels[1L],
+        c(TRUE, TRUE, FALSE, FALSE)
+      )
+    }
   }
 
   # The same difference is meaningful when the entire range is tiny.
-  x[3:4, ] <- 0.3 + .Machine$double.eps
+  x <- cbind(c(0.1 + 0.2, 0.3, rep(0.3 + .Machine$double.eps, 2)))
   fit <- cuda_ml_agglomerative_clustering(
     x,
     n_clusters = 3L,

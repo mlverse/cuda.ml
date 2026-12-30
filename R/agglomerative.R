@@ -109,9 +109,12 @@ cuda_ml_agglomerative_clustering <- function(
     x <- sweep(x, 2L, origin, "-")
     scale <- max(abs(x))
     if (scale > 0) {
-      # Roundoff next to exact duplicates can break the 26.06 spanning tree.
-      # Allow one rounding unit per operand, bounded by the centered range.
-      tolerance <- 2 * .Machine$double.eps * pmin(abs(origin), scale)
+      # RAPIDS 26.06 breaks ties by perturbing weights within the smallest
+      # gap. Drop operand roundoff only below a squared float spacing in
+      # normalized edge weights. Only cosine squares coordinate differences.
+      float_eps <- 2^-23
+      limit <- if (metric == "cosine") float_eps else float_eps^2
+      tolerance <- pmin(2 * .Machine$double.eps * abs(origin), limit * scale)
       x[sweep(abs(x), 2L, tolerance, "<=")] <- 0
       x <- x / scale
     }
