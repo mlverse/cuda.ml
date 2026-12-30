@@ -1923,7 +1923,8 @@ cuda_ml_resident_selection <- function(dll, cpu_dll) {
   selected <- list(backend = "download", source_hash = NULL)
   valid <- TRUE
   if (!is.null(dll)) {
-    marker <- cuda_ml_complete_metadata(dirname(dirname(dll[["path"]])))
+    path <- dirname(dirname(dll[["path"]]))
+    marker <- cuda_ml_complete_metadata(path)
     versions <- .cuda_ml_state$metadata
     if ("Source-SHA256" %in% names(marker)) {
       # The package lock may have changed since this library was loaded.
@@ -1934,11 +1935,23 @@ cuda_ml_resident_selection <- function(dll, cpu_dll) {
         source_hash = unname(marker[["Source-SHA256"]]),
         versions = versions
       )
+    } else {
+      # Downloads can be rebuilt without changing the registered versions.
+      valid <- cuda_ml_backend_complete(
+        path,
+        cuda_ml_runtime_identity(),
+        cuda_ml_backend_identity()
+      )
     }
-    valid <- !is.null(marker) && cuda_ml_backend_registration_valid(dll, versions)
+    valid <- valid && cuda_ml_backend_registration_valid(dll, versions)
   }
   if (!is.null(cpu_dll)) {
-    valid <- valid && selected$backend == "download" &&
+    valid <- valid &&
+      selected$backend == "download" &&
+      cuda_ml_nvforest_cpu_backend_complete(
+        dirname(dirname(cpu_dll[["path"]])),
+        cuda_ml_nvforest_cpu_backend_identity()
+      ) &&
       cuda_ml_nvforest_cpu_registration_valid(cpu_dll)
   }
   if (!valid) {

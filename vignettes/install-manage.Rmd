@@ -108,6 +108,9 @@ URLs.
 GitHub tags named `cuda-ml-backend-*` identify binary-backend revisions, not R
 package releases, so their number can differ from `packageVersion("cuda.ml")`.
 `cuda_ml_install()` uses the backend pinned by the installed package.
+If a package update changes a prebuilt backend or runtime already loaded in
+your session, restart R before loading cuda.ml again. Detaching the package
+leaves its native libraries in memory.
 
 ## Inspect, audit, or remove a backend
 
