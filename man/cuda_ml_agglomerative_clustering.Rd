@@ -20,8 +20,8 @@ and should consist of numeric values only.}
 
 \item{metric}{Metric used for linkage computation. Must be one of
 \{"euclidean", "l1", "l2", "manhattan", "cosine"\}. Cosine distance
-requires a nonzero vector in every row of \code{x}. With "knn"
-connectivity, use "euclidean" or its alias "l2". The backend uses
+requires a nonzero vector in every row of \code{x}. "knn"
+connectivity requires "euclidean" or its alias "l2". The backend uses
 Euclidean distances to join disconnected components. Default: "euclidean".}
 
 \item{connectivity}{The type of connectivity matrix to compute. Must be one

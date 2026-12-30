@@ -1,3 +1,14 @@
+test_that("explicit knn connectivity requires Euclidean distance before loading", {
+  x <- cbind(1, c(1:25, 101:125))
+  for (metric in c("manhattan", "l1", "cosine")) {
+    expect_error(
+      cuda_ml_agglomerative_clustering(x, 2L, metric, "knn"),
+      'With "knn" connectivity, use "euclidean" or "l2".',
+      fixed = TRUE
+    )
+  }
+})
+
 test_that("cosine linkage rejects zero vectors before native loading", {
   x <- rbind(c(0, 0), c(1, 0), c(0, 1), c(0, 1))
   expect_error(
@@ -10,6 +21,14 @@ test_that("cosine linkage rejects zero vectors before native loading", {
 skip_if_not(run_gpu_tests, "requires the GPU test environment")
 
 context("Agglomerative Clustering")
+
+test_that("Euclidean knn linkage reconnects separated groups", {
+  x <- cbind(1, c(1:25, 101:125))
+  for (metric in c("euclidean", "l2")) {
+    fit <- cuda_ml_agglomerative_clustering(x, 2L, metric, "knn")
+    expect_identical(fit$labels == fit$labels[1L], seq_len(nrow(x)) <= 25L)
+  }
+})
 
 test_that("cuda_ml_agglomerative_clustering() works as expected", {
   set.seed(0)

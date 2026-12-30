@@ -7,8 +7,8 @@
 #' @param n_clusters The number of clusters to find. Default: 2L.
 #' @param metric Metric used for linkage computation. Must be one of
 #'   \{"euclidean", "l1", "l2", "manhattan", "cosine"\}. Cosine distance
-#'   requires a nonzero vector in every row of \code{x}. With "knn"
-#'   connectivity, use "euclidean" or its alias "l2". The backend uses
+#'   requires a nonzero vector in every row of \code{x}. "knn"
+#'   connectivity requires "euclidean" or its alias "l2". The backend uses
 #'   Euclidean distances to join disconnected components. Default: "euclidean".
 #' @param connectivity The type of connectivity matrix to compute. Must be one
 #'   of \{"pairwise", "knn"\}. Default: "pairwise".
@@ -74,6 +74,9 @@ cuda_ml_agglomerative_clustering <- function(
 ) {
   metric <- match.arg(metric)
   connectivity <- match.arg(connectivity)
+  if (connectivity == "knn" && !metric %in% c("euclidean", "l2")) {
+    stop('With "knn" connectivity, use "euclidean" or "l2".', call. = FALSE)
+  }
   x <- as.matrix(x)
   if (metric == "cosine") {
     # Squared L2 between unit vectors is twice their cosine distance.
@@ -143,11 +146,8 @@ cuda_ml_agglomerative_clustering <- function(
         }
       }
     }
-  }
-
-  # cuVS's dense linkage kernel only accepts L2. The neighbor graph supports
-  # the other metrics and caps k at n, so an offset of n gives every edge.
-  if (connectivity == "pairwise" && distance != 1L) {
+    # cuVS's dense linkage kernel only accepts L2. An offset of n gives
+    # the complete neighbor graph for all other pairwise metrics.
     connectivity <- "knn"
     n_neighbors <- nrow(x)
   }
