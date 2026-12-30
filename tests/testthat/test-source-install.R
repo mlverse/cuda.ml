@@ -428,10 +428,11 @@ test_that("changing the cache cannot relabel a loaded source model", {
 test_that("replacing the source lock cannot relabel a loaded model", {
   info <- cuda_ml_backend_info()
   skip_if_not(info$backend == "source" && info$runtime_installed)
+  fields <- c("cuda_version", "treelite_version")
 
   for (reload in c(FALSE, TRUE)) {
     versions <- callr::r(
-      function(path, reload) {
+      function(path, reload, fields) {
         lib <- tempfile("cuda-ml-private-library-")
         dir.create(lib)
         stopifnot(file.copy(find.package("cuda.ml"), lib, recursive = TRUE))
@@ -439,10 +440,6 @@ test_that("replacing the source lock cannot relabel a loaded model", {
         library(cuda.ml)
         model <- cuda_ml_nvforest_load_model(path, device = "cpu")
         state <- cuda_ml_serialize(model)
-        if (reload) {
-          detach("package:cuda.ml", unload = TRUE)
-          library(cuda.ml)
-        }
         lock <- file.path(
           lib,
           "cuda.ml",
@@ -450,24 +447,34 @@ test_that("replacing the source lock cannot relabel a loaded model", {
           paste0(cuda_ml_backend_info()$platform, ".tsv")
         )
         old <- readLines(lock)
+        if (reload) {
+          # The CUDA runtime reports only major and minor versions.
+          patched <- sub("^(# CUDA-Toolkit: .+)[.][0-9]+$", "\\1.999", old)
+          stopifnot(!identical(old, patched))
+          writeLines(patched, lock)
+          detach("package:cuda.ml", unload = TRUE)
+          library(cuda.ml)
+          old <- patched
+        }
         updated <- sub("^# Treelite: .*", "# Treelite: 0.0.0", old)
         stopifnot(!identical(old, updated))
         writeLines(updated, lock)
 
         restored <- cuda_ml_unserialize(state, device = "cpu")
         stopifnot(cuda_ml_runtime_audit())
-        c(
-          cuda_ml_backend_info()$treelite_version,
-          unserialize(cuda_ml_serialize(model))$backend$treelite_version,
-          unserialize(cuda_ml_serialize(restored))$backend$treelite_version
+        list(
+          cuda_ml_backend_info()[fields],
+          unserialize(cuda_ml_serialize(model))$backend[fields],
+          unserialize(cuda_ml_serialize(restored))$backend[fields]
         )
       },
       args = list(
         path = normalizePath(test_path("fixtures", "nvforest", "xgboost.ubj")),
-        reload = reload
+        reload = reload,
+        fields = fields
       )
     )
-    expect_identical(versions, rep(info$treelite_version, 3L))
+    expect_identical(versions, rep(list(info[fields]), 3L))
   }
 })
 

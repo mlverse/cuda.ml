@@ -1926,7 +1926,9 @@ cuda_ml_resident_selection <- function(dll, cpu_dll) {
     marker <- cuda_ml_complete_metadata(dirname(dirname(dll[["path"]])))
     versions <- .cuda_ml_state$metadata
     if ("Source-SHA256" %in% names(marker)) {
-      versions <- cuda_ml_source_versions()
+      # The package lock may have changed since this library was loaded.
+      # Only its build marker records the CUDA toolkit patch version.
+      versions <- marker[c("CUDA", "RAPIDS", "nvForest", "Treelite")]
       selected <- list(
         backend = "source",
         source_hash = unname(marker[["Source-SHA256"]]),
